@@ -15,6 +15,7 @@ import {
   Type,
   Unlock,
 } from 'lucide-react';
+import { splitTextIntoRuns } from '../../lib/image/composer-browser.ts';
 import { DEFAULT_PALETTE, SAMPLE_PHOTOS } from '../../shared/defaults.ts';
 import type {
   AssetRecord,
@@ -595,6 +596,7 @@ export function TemplateStudio({
 
               if (layer.type === 'TEXT' && layer.textStyle) {
                 const ts = layer.textStyle;
+                const runs = splitTextIntoRuns(ts.content, ts.highlight?.phrase);
                 return (
                   <div
                     key={layer.id}
@@ -618,7 +620,22 @@ export function TemplateStudio({
                     }}
                     className={isSelected ? 'ring-2 ring-[#D6AE55] rounded px-1' : 'px-1'}
                   >
-                    {ts.content}
+                    {runs.map((run, idx) =>
+                      run.highlighted && ts.highlight ? (
+                        <span
+                          key={idx}
+                          style={{
+                            color: ts.highlight.color,
+                            fontWeight: ts.highlight.fontWeight,
+                            fontSize: `${ts.highlight.fontScale}em`,
+                          }}
+                        >
+                          {run.text}
+                        </span>
+                      ) : (
+                        <span key={idx}>{run.text}</span>
+                      )
+                    )}
                   </div>
                 );
               }
@@ -878,6 +895,47 @@ export function TemplateStudio({
                             textStyle: { ...selectedLayer.textStyle!, color: e.target.value },
                           })
                         }
+                        className="w-full h-8 rounded border border-[#D8D0BA]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 items-center">
+                      <input
+                        value={selectedLayer.textStyle.highlight?.phrase ?? ''}
+                        onChange={(e) =>
+                          updateLayer(selectedLayer.id, {
+                            textStyle: {
+                              ...selectedLayer.textStyle!,
+                              highlight: e.target.value
+                                ? {
+                                    phrase: e.target.value,
+                                    color: selectedLayer.textStyle!.highlight?.color ?? '#D6AE55',
+                                    fontWeight: selectedLayer.textStyle!.highlight?.fontWeight ?? 700,
+                                    fontScale: selectedLayer.textStyle!.highlight?.fontScale ?? 1.15,
+                                  }
+                                : undefined,
+                            },
+                          })
+                        }
+                        placeholder="Highlight phrase"
+                        className="col-span-2 rounded-lg border border-[#D8D0BA] px-2 py-1 text-xs"
+                      />
+                      <input
+                        type="color"
+                        value={selectedLayer.textStyle.highlight?.color ?? '#D6AE55'}
+                        onChange={(e) =>
+                          updateLayer(selectedLayer.id, {
+                            textStyle: {
+                              ...selectedLayer.textStyle!,
+                              highlight: {
+                                phrase: selectedLayer.textStyle!.highlight?.phrase ?? '',
+                                color: e.target.value,
+                                fontWeight: selectedLayer.textStyle!.highlight?.fontWeight ?? 700,
+                                fontScale: selectedLayer.textStyle!.highlight?.fontScale ?? 1.15,
+                              },
+                            },
+                          })
+                        }
+                        title="Highlight color"
                         className="w-full h-8 rounded border border-[#D8D0BA]"
                       />
                     </div>

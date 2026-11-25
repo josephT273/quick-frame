@@ -151,6 +151,9 @@ export function AdminDashboard({
     const verseLayer = tpl.configuration.layers.find((l) => l.textStyle?.role === 'verse');
     const refLayer = tpl.configuration.layers.find((l) => l.textStyle?.role === 'reference');
     setEditingTemplate(tpl);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     setTplForm({
       name: tpl.name,
       slug: tpl.slug,
