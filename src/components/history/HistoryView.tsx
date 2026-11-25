@@ -161,7 +161,7 @@ export function HistoryView({ onBackToStudio, canSendTelegram }: HistoryViewProp
                   {job.downloadUrl && (
                     <a
                       href={job.downloadUrl}
-                      download={`selam-frame-${job.id}.${job.outputFormat === 'jpeg' ? 'jpg' : 'png'}`}
+                      download={`frames-${job.id}.${job.outputFormat === 'jpeg' ? 'jpg' : 'png'}`}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#123B32] hover:bg-[#0D2B24] text-[#F7F3E8] text-xs font-semibold transition-colors"
                     >
                       <Download className="w-3.5 h-3.5 text-[#D6AE55]" />

@@ -105,7 +105,7 @@ export function ExportModal({ job, onClose, canSendTelegram }: ExportModalProps)
           {job.previewUrl ? (
             <img
               src={job.previewUrl}
-              alt="Final generated Ethiopian Christian photograph"
+              alt="Final generated framed photograph"
               referrerPolicy="no-referrer"
               className="max-h-[55vh] max-w-full object-contain rounded-lg shadow-xl ring-1 ring-white/15"
             />
@@ -138,7 +138,7 @@ export function ExportModal({ job, onClose, canSendTelegram }: ExportModalProps)
               {job.downloadUrl && (
                 <a
                   href={job.downloadUrl}
-                  download={`selam-frame-${job.id}.${job.outputFormat === 'jpeg' ? 'jpg' : 'png'}`}
+                  download={`frames-${job.id}.${job.outputFormat === 'jpeg' ? 'jpg' : 'png'}`}
                   className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#123B32] hover:bg-[#0D2B24] text-[#F7F3E8] text-sm font-semibold transition-colors"
                 >
                   <Download className="w-4 h-4 text-[#D6AE55]" />

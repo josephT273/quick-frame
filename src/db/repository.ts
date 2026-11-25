@@ -1,11 +1,6 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { TelegramWebAppUser } from "../lib/auth/telegram.ts";
-import { saveObject } from "../lib/storage/local-storage.ts";
-import {
-  DEFAULT_APP_SETTINGS,
-  DEFAULT_SVG_ASSETS,
-  DEFAULT_TEMPLATES,
-} from "../shared/defaults.ts";
+import { DEFAULT_APP_SETTINGS } from "../shared/defaults.ts";
 import type {
   AdminStats,
   AppSettings,
@@ -126,76 +121,13 @@ function mapJobRow(
 }
 
 /**
- * Lazily seeds default templates, SVG assets, and application settings once per process
- * when the first HTTP request interacts with the database (never at module load time).
+ * Lazily seeds application settings once per process when the first HTTP request
+ * interacts with the database (never at module load time).
  */
 export async function ensureSeeded(): Promise<void> {
 	if (!seedPromise) {
 		seedPromise = (async () => {
 			try {
-				const existingTemplates = await db
-					.select({ count: sql<number>`count(*)::int` })
-					.from(templates);
-				if ((existingTemplates[0]?.count ?? 0) === 0) {
-					for (const tpl of DEFAULT_TEMPLATES) {
-						const inserted = await db
-							.insert(templates)
-							.values({
-								name: tpl.name,
-								slug: tpl.slug,
-								description: tpl.description,
-								category: tpl.category,
-								configuration: tpl.configuration,
-								version: 1,
-								isActive: true,
-								isDefault: tpl.isDefault,
-								sortOrder: tpl.sortOrder,
-							})
-							.onConflictDoNothing({ target: templates.slug })
-							.returning();
-
-						if (inserted[0]) {
-							await db.insert(templateVersions).values({
-								templateId: inserted[0].id,
-								version: 1,
-								configuration: tpl.configuration,
-							});
-						}
-					}
-				}
-
-				const existingAssets = await db
-					.select({ count: sql<number>`count(*)::int` })
-					.from(assets);
-				if ((existingAssets[0]?.count ?? 0) === 0) {
-					for (const item of DEFAULT_SVG_ASSETS) {
-						const storageKey = `assets/seed-${item.slug}.svg`;
-						const buf = Buffer.from(item.svg, "utf8");
-						await saveObject(storageKey, buf);
-						const isWide = item.svg.includes('viewBox="0 0 384 96"');
-						await db.insert(assets).values({
-							name: item.name,
-							description: item.description,
-							category: item.category,
-							storageKey,
-							mimeType: "image/svg+xml",
-							width: isWide ? 384 : 256,
-							height: isWide ? 96 : 256,
-							fileSize: buf.length,
-							isFeatured: item.isFeatured,
-							isActive: true,
-							isPublic: true,
-							sortOrder: item.sortOrder,
-						});
-					}
-				} else {
-					// Ensure built-in SVG asset files exist on disk if container filesystem restarted
-					for (const item of DEFAULT_SVG_ASSETS) {
-						const storageKey = `assets/seed-${item.slug}.svg`;
-						await saveObject(storageKey, Buffer.from(item.svg, "utf8"));
-					}
-				}
-
 				await db
 					.insert(applicationSettings)
 					.values({

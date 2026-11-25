@@ -91,14 +91,14 @@ export function getTelegramBot(): Telegraf | null {
       );
     } catch (error) {
       console.error("Telegram /start handler error:", error);
-      await ctx.reply("Welcome to Selam Frame. Please try again in a moment.");
+      await ctx.reply("Welcome to Frames. Please try again in a moment.");
     }
   });
 
   bot.command("app", async (ctx) => {
     const miniAppUrl = getMiniAppUrl();
     await ctx.reply(
-      "ፎቶዎን ለማዘጋጀት ከታች ያለውን ቁልፍ ይጫኑ።\nTap below to launch the Selam Frame photo studio.",
+      "Tap below to launch the Frames photo studio.",
       Markup.inlineKeyboard([
         [Markup.button.webApp("Open Photo Generator", miniAppUrl)],
       ]),
@@ -108,15 +108,15 @@ export function getTelegramBot(): Telegraf | null {
   bot.command("help", async (ctx) => {
     await ctx.reply(
       [
-        "የአጠቃቀም መመሪያ — How to Use Selam Frame",
+        "How to Use Frames",
         "",
         "Quick Chat Flow:",
         "1. Send any photo (or uncompressed image file) directly to this chat.",
-        "2. Choose Individual (እኔም እገኛለዉ) or Group (እኛም እንገኛለን).",
+        "2. Choose Individual or Group.",
         "3. Receive your framed photo back as a lossless file!",
         "",
         "Custom Studio Flow:",
-        '• Tap "Open Photo Generator" to customize logos, Bible verses, and layout.',
+        '• Tap "Open Photo Generator" to customize frames, overlays, and layout.',
       ].join("\n"),
     );
   });
@@ -127,13 +127,13 @@ export function getTelegramBot(): Telegraf | null {
       const single = all.filter((t) => t.category === "SINGLE");
       const group = all.filter((t) => t.category === "GROUP");
       const lines = [
-        "Available Minimal Portrait Templates:",
+        "Available Templates:",
         "",
-        "Single Person (እኔም እገኛለዉ):",
-        ...single.map((t) => `• ${t.name} — ${t.description}`),
+        "Single Person:",
+        ...(single.length ? single.map((t) => `• ${t.name} — ${t.description}`) : ["• None configured yet"]),
         "",
-        "Group Photograph (እኛም እንገኛለን):",
-        ...group.map((t) => `• ${t.name} — ${t.description}`),
+        "Group Photograph:",
+        ...(group.length ? group.map((t) => `• ${t.name} — ${t.description}`) : ["• None configured yet"]),
       ];
       await ctx.reply(
         lines.join("\n"),
@@ -150,7 +150,7 @@ export function getTelegramBot(): Telegraf | null {
   bot.command("about", async (ctx) => {
     const settings = await getAppSettings();
     await ctx.reply(
-      `${settings.appName} — ${settings.appTaglineAmharic}\n\nA Minimal Portrait photo composition studio for the Ethiopian Christian community. Your original photograph is preserved faithfully without AI alteration or cropping.`,
+      `${settings.appName} — ${settings.appTaglineAmharic}\n\nYour original photograph is preserved faithfully at full resolution without AI alteration or cropping.`,
     );
   });
 
@@ -420,13 +420,13 @@ export function getTelegramBot(): Telegraf | null {
 
         const caption =
           category === "GROUP"
-            ? "እኛም እንገኛለን — Selam Frame (Lossless File)"
-            : "እኔም እገኛለዉ — Selam Frame (Lossless File)";
+            ? "Group Frame — Frames (Lossless File)"
+            : "Individual Frame — Frames (Lossless File)";
 
         const delivery = await sendGeneratedImageToTelegramUser({
           telegramUserId: tgId,
           buffer: composed.buffer,
-          filename: `selam-frame-${existingJob.id}.png`,
+          filename: `frames-${existingJob.id}.png`,
           caption,
         });
 

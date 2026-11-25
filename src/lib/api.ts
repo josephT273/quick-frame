@@ -1,6 +1,6 @@
 import { getTelegramWebApp } from './telegram/webapp.ts';
 
-const SESSION_STORAGE_KEY = 'selam_frame_session_key';
+const SESSION_STORAGE_KEY = 'frames_session_key';
 
 let inMemoryAuthToken: string | null = null;
 

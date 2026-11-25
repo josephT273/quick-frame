@@ -8,13 +8,13 @@ async function runPollingBot() {
     process.exit(1);
   }
 
-  console.log('Starting Selam Frame Telegram Bot (Telegraf long polling mode)...');
+  console.log('Starting Frames Telegram Bot (Telegraf long polling mode)...');
 
   process.once('SIGINT', () => bot.stop('SIGINT'));
   process.once('SIGTERM', () => bot.stop('SIGTERM'));
 
   await bot.launch(() => {
-    console.log('Selam Frame Telegram Bot is running.');
+    console.log('Frames Telegram Bot is running.');
   });
 }
 
