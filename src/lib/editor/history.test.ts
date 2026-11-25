@@ -9,10 +9,31 @@ import {
   reorderLayerZIndex,
   undoHistory,
 } from './history.ts';
-import { DEFAULT_TEMPLATES } from '../../shared/defaults.ts';
+import type { CompositionLayer } from '../../shared/types.ts';
 
 test('supports undo and redo across adding, duplicating, moving, and reordering layers', () => {
-  const baseLayers = DEFAULT_TEMPLATES[0].configuration.layers;
+  const baseLayers: CompositionLayer[] = [
+    {
+      id: 'scrim-bottom',
+      type: 'BACKGROUND_OVERLAY',
+      name: 'Lower Scrim',
+      x: 50,
+      y: 100,
+      width: 100,
+      height: 36,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: false,
+      zIndex: 10,
+      scrimStyle: {
+        gradientDirection: 'bottom-up',
+        color: '#123B32',
+        maxOpacity: 0.72,
+        coveragePercent: 36,
+      },
+    },
+  ];
   let state = createInitialHistory(baseLayers);
 
   // Add asset layer
