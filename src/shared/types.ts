@@ -1,6 +1,7 @@
 export type PhotoCategory = 'SINGLE' | 'GROUP';
 
 export type AssetCategory =
+  | 'FRAMES'
   | 'CHURCH_LOGOS'
   | 'FELLOWSHIP_LOGOS'
   | 'CHRISTIAN_SYMBOLS'

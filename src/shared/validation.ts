@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const photoCategorySchema = z.enum(['SINGLE', 'GROUP']);
 
 export const assetCategorySchema = z.enum([
+  'FRAMES',
   'CHURCH_LOGOS',
   'FELLOWSHIP_LOGOS',
   'CHRISTIAN_SYMBOLS',

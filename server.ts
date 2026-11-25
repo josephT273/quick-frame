@@ -32,6 +32,7 @@ import {
 import { verifyTelegramInitData } from "./src/lib/auth/telegram.ts";
 import { validateEnv } from "./src/lib/env.ts";
 import { composePhoto } from "./src/lib/image/composer.ts";
+import { convertFrameImageForOverlay } from "./src/lib/image/frame-converter.ts";
 import {
   detectImageMimeFromBytes,
   sanitizeSvg,
@@ -161,7 +162,7 @@ export async function createApiApp(): Promise<express.Express> {
 
 	// Health endpoint
 	app.get("/api/health", (_req, res) => {
-		res.json({ ok: true, service: "selam-frame" });
+		res.json({ ok: true, service: "frames" });
 	});
 
 	// Bootstrap endpoint: loads settings, active templates, active assets, and authenticated user
@@ -740,11 +741,11 @@ export async function createApiApp(): Promise<express.Express> {
 					const delivery = await sendGeneratedImageToTelegramUser({
 						telegramUserId: req.authUser.telegramUserId,
 						buffer: composed.buffer,
-						filename: `selam-frame-${job.id}.${ext}`,
+						filename: `frames-${job.id}.${ext}`,
 						caption:
 							data.category === "GROUP"
-								? "እኛም እንገኛለን — Selam Frame"
-								: "እኔም እገኛለዉ — Selam Frame",
+								? "Group Frame — Frames"
+								: "Individual Frame — Frames",
 					});
 					telegramSent = delivery.ok;
 					if (!delivery.ok) {
@@ -840,7 +841,7 @@ export async function createApiApp(): Promise<express.Express> {
 				const ext = isJpeg ? "jpg" : "png";
 				res.setHeader(
 					"Content-Disposition",
-					`attachment; filename="selam-frame-${job.id}.${ext}"`,
+					`attachment; filename="frames-${job.id}.${ext}"`,
 				);
 			}
 			res.send(buf);
@@ -909,7 +910,7 @@ export async function createApiApp(): Promise<express.Express> {
 				if (!req.authUser?.telegramUserId) {
 					res.status(400).json({
 						error:
-							"Open Selam Frame from the Telegram Bot Mini App to send directly to your Telegram chat. Meanwhile, you can use Download.",
+							"Open Frames from the Telegram Bot Mini App to send directly to your Telegram chat. Meanwhile, you can use Download.",
 					});
 					return;
 				}
@@ -919,11 +920,11 @@ export async function createApiApp(): Promise<express.Express> {
 				const delivery = await sendGeneratedImageToTelegramUser({
 					telegramUserId: req.authUser.telegramUserId,
 					buffer: buf,
-					filename: `selam-frame-${job.id}.${ext}`,
+					filename: `frames-${job.id}.${ext}`,
 					caption:
 						job.category === "GROUP"
-							? "እኛም እንገኛለን — Selam Frame"
-							: "እኔም እገኛለዉ — Selam Frame",
+							? "Group Frame — Frames"
+							: "Individual Frame — Frames",
 				});
 
 				if (!delivery.ok) {
@@ -1069,61 +1070,48 @@ export async function createApiApp(): Promise<express.Express> {
 				const rawCat =
 					typeof req.body?.category === "string"
 						? req.body.category.toUpperCase()
-						: "CHURCH_LOGOS";
+						: "FRAMES";
 				const parsedCat = assetCategorySchema.safeParse(rawCat);
 				if (!parsedCat.success) {
 					res.status(400).json({ error: "Invalid asset category." });
 					return;
 				}
 				const isFeatured = req.body?.isFeatured === "true";
+				const removeBackground = req.body?.removeBackground === "true";
+				const convertToSvg = req.body?.convertToSvg === "true";
 
 				const detectedMime = detectImageMimeFromBytes(req.file.buffer);
 				if (
 					detectedMime !== "image/png" &&
 					detectedMime !== "image/webp" &&
+					detectedMime !== "image/jpeg" &&
 					detectedMime !== "image/svg+xml"
 				) {
-					res
-						.status(415)
-						.json({ error: "Only PNG, SVG, and WebP assets are supported." });
+					res.status(415).json({
+						error: "Only PNG, JPEG, WebP, and SVG frame assets are supported.",
+					});
 					return;
 				}
 
-				let finalBuffer = req.file.buffer;
-				let width = 512;
-				let height = 512;
+				const converted = await convertFrameImageForOverlay(
+					req.file.buffer,
+					detectedMime,
+					{ removeBackground, convertToSvg },
+				);
 
-				if (detectedMime === "image/svg+xml") {
-					const sanitized = sanitizeSvg(req.file.buffer.toString("utf8"));
-					if (!sanitized.ok) {
-						res.status(400).json({ error: sanitized.error });
-						return;
-					}
-					finalBuffer = Buffer.from(sanitized.svg, "utf8");
-				} else {
-					const meta = await sharp(req.file.buffer).metadata();
-					width = meta.width ?? 512;
-					height = meta.height ?? 512;
-				}
-
-				const ext =
-					detectedMime === "image/svg+xml"
-						? "svg"
-						: detectedMime === "image/webp"
-							? "webp"
-							: "png";
+				const ext = converted.mimeType === "image/svg+xml" ? "svg" : "png";
 				const storageKey = generateStorageKey("assets", ext);
-				await saveObject(storageKey, finalBuffer);
+				await saveObject(storageKey, converted.buffer);
 
 				const created = await createAssetRecord({
 					name: name.slice(0, 120),
 					description,
 					category: parsedCat.data,
 					storageKey,
-					mimeType: detectedMime,
-					width,
-					height,
-					fileSize: finalBuffer.length,
+					mimeType: converted.mimeType,
+					width: converted.width,
+					height: converted.height,
+					fileSize: converted.buffer.length,
 					isFeatured,
 					isPublic: true,
 					ownerUserId: req.authUser?.id ?? null,
@@ -1458,7 +1446,7 @@ async function startServer() {
 	}
 
 	httpServer.listen(PORT, "0.0.0.0", () => {
-		console.log(`Selam Frame server listening on http://0.0.0.0:${PORT}`);
+		console.log(`Frames server listening on http://0.0.0.0:${PORT}`);
 	});
 }
 
