@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Camera, Eye, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Camera, Eye, Loader2, Trash2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { TopNav, type AppView } from './components/layout/TopNav.tsx';
+import { TopAssetToolbar } from './components/assets/TopAssetToolbar.tsx';
 import { PhotoCanvas } from './components/canvas/PhotoCanvas.tsx';
 import { ExportModal } from './components/editor/ExportModal.tsx';
 import { HistoryView } from './components/history/HistoryView.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
 import { apiFetch } from './lib/api.ts';
-import { cloneLayers } from './lib/editor/history.ts';
+import { cloneLayers, createAssetLayer } from './lib/editor/history.ts';
 import { getTelegramWebApp, triggerHaptic } from './lib/telegram/webapp.ts';
 import { DEFAULT_APP_SETTINGS, SAMPLE_PHOTOS } from './shared/defaults.ts';
 import type {
   AppSettings,
+  AssetCategory,
+  AssetRecord,
   CompositionLayer,
   GenerationJobRecord,
   OutputFormat,
@@ -82,6 +85,9 @@ function StudioApp() {
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [templates, setTemplates] = useState<TemplateRecord[]>([]);
+  const [assets, setAssets] = useState<AssetRecord[]>([]);
+  const [activeAssetCategory, setActiveAssetCategory] = useState<'ALL' | AssetCategory>('ALL');
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   // Simple photo framing state (Single or Group only, no customization)
@@ -102,9 +108,16 @@ function StudioApp() {
       const data = await apiFetch<{
         settings: AppSettings;
         templates: TemplateRecord[];
+        assets?: AssetRecord[];
       }>('/api/bootstrap');
       setSettings(data.settings);
       setTemplates(data.templates);
+      if (data.assets) {
+        setAssets(data.assets);
+      } else {
+        const assetsRes = await apiFetch<{ assets: AssetRecord[] }>('/api/assets');
+        setAssets(assetsRes.assets);
+      }
 
       setSelectedTemplateId((currentId) => {
         const existing = currentId ? data.templates.find((t) => t.id === currentId) : null;
@@ -144,6 +157,59 @@ function StudioApp() {
     },
     [settings, templates]
   );
+
+  const addedAssetIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const l of layers) {
+      if (l.assetId) ids.add(l.assetId);
+    }
+    return ids;
+  }, [layers]);
+
+  const selectedLayer = useMemo(
+    () => layers.find((l) => l.id === selectedLayerId) ?? null,
+    [layers, selectedLayerId]
+  );
+
+  const handleAddAsset = useCallback(
+    (asset: AssetRecord) => {
+      const nextLayer = createAssetLayer(asset, layers);
+      if (asset.category === 'FRAMES') {
+        nextLayer.x = 50;
+        nextLayer.y = 50;
+        nextLayer.width = 100;
+      }
+      setLayers((prev) => [...prev, nextLayer]);
+      setSelectedLayerId(nextLayer.id);
+      triggerHaptic('selection');
+    },
+    [layers]
+  );
+
+  const handleUploadAsset = useCallback(async (file: File, targetCat: AssetCategory) => {
+    const form = new FormData();
+    form.append('asset', file);
+    form.append('name', file.name.replace(/\.[^.]+$/, ''));
+    form.append('category', targetCat);
+    const res = await apiFetch<{ asset: AssetRecord }>('/api/assets', {
+      method: 'POST',
+      body: form,
+    });
+    setAssets((prev) => [res.asset, ...prev]);
+    handleAddAsset(res.asset);
+  }, [handleAddAsset]);
+
+  const handleUpdateLayer = useCallback(
+    (id: string, patch: Partial<CompositionLayer>) => {
+      setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+    },
+    []
+  );
+
+  const handleRemoveLayer = useCallback((id: string) => {
+    setLayers((prev) => prev.filter((l) => l.id !== id));
+    setSelectedLayerId((curr) => (curr === id ? null : curr));
+  }, []);
 
   // Upload user's real photograph
   const handleUploadPhoto = useCallback(async (file: File) => {
@@ -297,17 +363,92 @@ function StudioApp() {
 
       {activeView === 'studio' && (
         <div className="flex-1 flex flex-col min-h-0">
+          <TopAssetToolbar
+            assets={assets}
+            loading={false}
+            activeCategory={activeAssetCategory}
+            onCategoryChange={setActiveAssetCategory}
+            onAddAsset={handleAddAsset}
+            onUploadAsset={handleUploadAsset}
+            addedAssetIds={addedAssetIds}
+          />
           <main className="flex-1 flex flex-col min-h-0 max-w-[1440px] w-full mx-auto bg-[#102620] lg:shadow-sm">
             <PhotoCanvas
               photo={photo}
               category={category}
               onCategoryChange={handleCategoryChange}
               layers={layers}
+              selectedLayerId={selectedLayerId}
+              onSelectLayer={setSelectedLayerId}
+              onUpdateLayer={handleUpdateLayer}
               onUploadPhoto={handleUploadPhoto}
               onSelectSamplePhoto={handleSelectSamplePhoto}
               uploadingPhoto={uploadingPhoto}
             />
           </main>
+
+          {/* Selected Logo / Frame Editor Bar */}
+          {photo && selectedLayer && (selectedLayer.type === 'IMAGE_ASSET' || selectedLayer.type === 'SVG_GRAPHIC') && (
+            <div className="bg-[#FAF8F2] border-t border-[#DED6C1] px-3 sm:px-6 py-2">
+              <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+                <span className="font-semibold text-[#123B32] truncate max-w-[160px]">
+                  {selectedLayer.name} (drag on photo to move)
+                </span>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2">
+                    <span className="text-[#5A615D]">Size {selectedLayer.width}%</span>
+                    <input
+                      type="range"
+                      min={8}
+                      max={100}
+                      step={1}
+                      value={selectedLayer.width}
+                      onChange={(e) =>
+                        handleUpdateLayer(selectedLayer.id, { width: Number(e.target.value) })
+                      }
+                      className="w-24 accent-[#123B32]"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="text-[#5A615D]">Opacity {Math.round(selectedLayer.opacity * 100)}%</span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={selectedLayer.opacity}
+                      onChange={(e) =>
+                        handleUpdateLayer(selectedLayer.id, { opacity: Number(e.target.value) })
+                      }
+                      className="w-20 accent-[#123B32]"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="text-[#5A615D]">Rotate {selectedLayer.rotation}°</span>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      value={selectedLayer.rotation}
+                      onChange={(e) =>
+                        handleUpdateLayer(selectedLayer.id, { rotation: Number(e.target.value) })
+                      }
+                      className="w-20 accent-[#123B32]"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveLayer(selectedLayer.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Compact Download Bar (shown once a photo is loaded) */}
           {photo && (

@@ -16,6 +16,7 @@ interface TopAssetToolbarProps {
 
 const CATEGORIES: Array<'ALL' | AssetCategory> = [
   'ALL',
+  'FRAMES',
   'CHURCH_LOGOS',
   'FELLOWSHIP_LOGOS',
   'CHRISTIAN_SYMBOLS',
@@ -51,7 +52,7 @@ export function TopAssetToolbar({
     setUploading(true);
     try {
       const targetCat: AssetCategory =
-        activeCategory === 'ALL' ? 'CHURCH_LOGOS' : activeCategory;
+        activeCategory === 'ALL' ? 'FRAMES' : activeCategory;
       await onUploadAsset(file, targetCat);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Asset upload failed.');

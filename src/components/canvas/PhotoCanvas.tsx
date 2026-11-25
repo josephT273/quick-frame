@@ -9,6 +9,9 @@ interface PhotoCanvasProps {
   category: PhotoCategory;
   onCategoryChange: (cat: PhotoCategory) => void;
   layers: CompositionLayer[];
+  selectedLayerId?: string | null;
+  onSelectLayer?: (id: string | null) => void;
+  onUpdateLayer?: (id: string, patch: Partial<CompositionLayer>) => void;
   onUploadPhoto: (file: File) => Promise<void>;
   onSelectSamplePhoto: (sampleKey: string, category: PhotoCategory) => Promise<void>;
   uploadingPhoto: boolean;
@@ -19,12 +22,22 @@ export function PhotoCanvas({
   category,
   onCategoryChange,
   layers,
+  selectedLayerId,
+  onSelectLayer,
+  onUpdateLayer,
   onUploadPhoto,
   onSelectSamplePhoto,
   uploadingPhoto,
 }: PhotoCanvasProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{
+    layerId: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
   const [stageWidth, setStageWidth] = useState(480);
   const [stageHeight, setStageHeight] = useState(640);
 
@@ -330,6 +343,23 @@ export function PhotoCanvas({
                 data-testid="composition-canvas"
                 data-photo-width={photo.width}
                 data-photo-height={photo.height}
+                onClick={() => onSelectLayer?.(null)}
+                onPointerMove={(e) => {
+                  const drag = dragRef.current;
+                  const stage = stageRef.current;
+                  if (!drag || !stage || !onUpdateLayer) return;
+                  const rect = stage.getBoundingClientRect();
+                  if (!rect.width || !rect.height) return;
+                  const dxPct = ((e.clientX - drag.startX) / rect.width) * 100;
+                  const dyPct = ((e.clientY - drag.startY) / rect.height) * 100;
+                  onUpdateLayer(drag.layerId, {
+                    x: Math.round(Math.max(0, Math.min(100, drag.origX + dxPct)) * 10) / 10,
+                    y: Math.round(Math.max(0, Math.min(100, drag.origY + dyPct)) * 10) / 10,
+                  });
+                }}
+                onPointerUp={() => {
+                  dragRef.current = null;
+                }}
                 style={
                   photo.height > photo.width
                     ? {
@@ -495,9 +525,23 @@ export function PhotoCanvas({
                   }
 
                   if ((layer.type === 'IMAGE_ASSET' || layer.type === 'SVG_GRAPHIC') && layer.source) {
+                    const isSelected = selectedLayerId === layer.id;
                     return (
                       <div
                         key={layer.id}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          onSelectLayer?.(layer.id);
+                          if (layer.locked || !onUpdateLayer) return;
+                          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                          dragRef.current = {
+                            layerId: layer.id,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            origX: layer.x,
+                            origY: layer.y,
+                          };
+                        }}
                         style={{
                           position: 'absolute',
                           left: `${layer.x}%`,
@@ -506,8 +550,13 @@ export function PhotoCanvas({
                           transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)`,
                           opacity: layer.opacity,
                           zIndex: layer.zIndex,
+                          cursor: layer.locked ? 'default' : 'move',
                         }}
-                        className="pointer-events-none"
+                        className={
+                          isSelected
+                            ? 'ring-2 ring-[#D6AE55] rounded shadow-lg'
+                            : 'hover:ring-1 hover:ring-white/40 rounded'
+                        }
                       >
                         <img
                           src={layer.source}
