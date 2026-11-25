@@ -4,7 +4,6 @@ import path from "node:path";
 import express from "express";
 import multer from "multer";
 import sharp, { type Metadata, type OutputInfo } from "sharp";
-import { createServer as createViteServer } from "vite";
 import {
   createAssetRecord,
   createGenerationJobRecord,
@@ -132,7 +131,7 @@ function canAccessGenerationJob(
 	return false;
 }
 
-async function createApp() {
+export async function createApiApp(): Promise<express.Express> {
 	const app = express();
 	app.set("trust proxy", 1);
 
@@ -1384,11 +1383,17 @@ async function createApp() {
 		},
 	);
 
+	return app;
+}
+
+async function startServer() {
+	const app = await createApiApp();
 	const httpServer = createHttpServer(app);
 
 	// Serve Vite dev middleware or built static dist/
 	const isProd = process.env.NODE_ENV === "production";
 	if (!isProd) {
+		const { createServer: createViteServer } = await import("vite");
 		const hmrDisabled = process.env.DISABLE_HMR === "true";
 		const vite = await createViteServer({
 			plugins: hmrDisabled
@@ -1430,7 +1435,9 @@ async function createApp() {
 	});
 }
 
-createApp().catch((err) => {
-	console.error("Fatal server startup error:", err);
-	process.exit(1);
-});
+if (!process.env.VERCEL) {
+	startServer().catch((err) => {
+		console.error("Fatal server startup error:", err);
+		process.exit(1);
+	});
+}
