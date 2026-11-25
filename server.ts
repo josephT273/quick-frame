@@ -113,7 +113,12 @@ const generateRateLimit = createRateLimiter({
 function canAccessUploadedPhoto(req: AppRequest, storageKey: string): boolean {
 	if (storageKey.startsWith("sample:")) return true;
 	const meta = uploadOwnershipMap.get(storageKey);
-	if (!meta) return false;
+	if (!meta) {
+		// In serverless environments (e.g. Vercel), upload and generate may hit different instances.
+		return Boolean(
+			storageKey.startsWith("uploads/") && (req.authUser || req.sessionKey),
+		);
+	}
 	if (req.authUser && meta.userId && req.authUser.id === meta.userId)
 		return true;
 	if (req.sessionKey && meta.sessionKey && req.sessionKey === meta.sessionKey)
@@ -728,6 +733,21 @@ export async function createApiApp(): Promise<express.Express> {
 					});
 				}
 
+				let telegramSent = false;
+				if (req.authUser?.telegramUserId) {
+					const ext = composed.format === "jpeg" ? "jpg" : "png";
+					const delivery = await sendGeneratedImageToTelegramUser({
+						telegramUserId: req.authUser.telegramUserId,
+						buffer: composed.buffer,
+						filename: `selam-frame-${job.id}.${ext}`,
+						caption:
+							data.category === "GROUP"
+								? "እኛም እንገኛለን — Selam Frame"
+								: "እኔም እገኛለዉ — Selam Frame",
+					});
+					telegramSent = delivery.ok;
+				}
+
 				const skParam = req.sessionKey
 					? `sk=${encodeURIComponent(req.sessionKey)}`
 					: "";
@@ -736,6 +756,7 @@ export async function createApiApp(): Promise<express.Express> {
 						...completed,
 						exifCorrected: composed.exifCorrected,
 						fileSize: composed.buffer.length,
+						telegramSent,
 						previewUrl: `/api/generations/${job.id}/file${skParam ? `?${skParam}` : ""}`,
 						downloadUrl: `/api/generations/${job.id}/file?download=1${skParam ? `&${skParam}` : ""}`,
 					},

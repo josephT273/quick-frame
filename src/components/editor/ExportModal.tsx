@@ -4,7 +4,11 @@ import { apiFetch } from '../../lib/api.ts';
 import type { GenerationJobRecord } from '../../shared/types.ts';
 
 interface ExportModalProps {
-  job: GenerationJobRecord & { exifCorrected?: boolean; fileSize?: number };
+  job: GenerationJobRecord & {
+    exifCorrected?: boolean;
+    fileSize?: number;
+    telegramSent?: boolean;
+  };
   onClose: () => void;
   canSendTelegram: boolean;
 }
@@ -14,7 +18,14 @@ export function ExportModal({ job, onClose, canSendTelegram }: ExportModalProps)
   const [telegramStatus, setTelegramStatus] = useState<{
     type: 'success' | 'error';
     message: string;
-  } | null>(null);
+  } | null>(() =>
+    job.telegramSent
+      ? {
+          type: 'success',
+          message: 'Sent to your private Telegram chat as a lossless file.',
+        }
+      : null
+  );
 
   const handleSendTelegram = async () => {
     setSending(true);
