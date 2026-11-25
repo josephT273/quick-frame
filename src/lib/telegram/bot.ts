@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import sharp from "sharp";
-import { Input, Markup, Telegraf } from "telegraf";
+import { Markup, Telegraf } from "telegraf";
 import { message } from "telegraf/filters";
 import {
   claimPendingGenerationJob,
@@ -339,7 +339,7 @@ export function getTelegramBot(): Telegraf | null {
     const category = ctx.match[1] as PhotoCategory;
     const jobId = Number(ctx.match[2]);
 
-    await ctx.answerCbQuery();
+    await ctx.answerCbQuery().catch(() => {});
 
     const tgId = ctx.from ? String(ctx.from.id) : "";
     const authUser = tgId ? await getUserByTelegramId(tgId) : null;
@@ -517,8 +517,8 @@ export async function sendGeneratedImageToTelegramUser(params: {
   filename: string;
   caption: string;
 }): Promise<{ ok: true; method: "document" } | { ok: false; error: string }> {
-  const bot = getTelegramBot();
-  if (!bot) {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) {
     return {
       ok: false,
       error:
@@ -542,13 +542,30 @@ export async function sendGeneratedImageToTelegramUser(params: {
   }
 
   try {
-    await bot.telegram.sendDocument(
-      chatId,
-      Input.fromBuffer(params.buffer, params.filename),
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("caption", params.caption);
+    const mimeType = params.filename.endsWith(".jpg") ? "image/jpeg" : "image/png";
+    form.append(
+      "document",
+      new Blob([new Uint8Array(params.buffer)], { type: mimeType }),
+      params.filename,
+    );
+
+    const response = await fetch(
+      `https://api.telegram.org/bot${token}/sendDocument`,
       {
-        caption: params.caption,
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(25_000),
       },
     );
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Telegram API ${response.status}: ${text}`);
+    }
+
     return { ok: true, method: "document" };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
