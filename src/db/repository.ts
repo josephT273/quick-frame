@@ -1,6 +1,6 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import type { TelegramWebAppUser } from "../lib/auth/telegram.ts";
-import { DEFAULT_APP_SETTINGS } from "../shared/defaults.ts";
+import { DEFAULT_APP_SETTINGS, DEFAULT_TEMPLATES } from "../shared/defaults.ts";
 import type {
   AdminStats,
   AppSettings,
@@ -128,6 +128,37 @@ export async function ensureSeeded(): Promise<void> {
 	if (!seedPromise) {
 		seedPromise = (async () => {
 			try {
+				const existingTemplates = await db
+					.select({ count: sql<number>`count(*)::int` })
+					.from(templates);
+				if ((existingTemplates[0]?.count ?? 0) === 0) {
+					for (const tpl of DEFAULT_TEMPLATES) {
+						const inserted = await db
+							.insert(templates)
+							.values({
+								name: tpl.name,
+								slug: tpl.slug,
+								description: tpl.description,
+								category: tpl.category,
+								configuration: tpl.configuration,
+								version: 1,
+								isActive: true,
+								isDefault: tpl.isDefault,
+								sortOrder: tpl.sortOrder,
+							})
+							.onConflictDoNothing({ target: templates.slug })
+							.returning();
+
+						if (inserted[0]) {
+							await db.insert(templateVersions).values({
+								templateId: inserted[0].id,
+								version: 1,
+								configuration: tpl.configuration,
+							});
+						}
+					}
+				}
+
 				await db
 					.insert(applicationSettings)
 					.values({
