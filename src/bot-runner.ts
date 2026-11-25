@@ -7,11 +7,14 @@ async function runPollingBot() {
     console.error('TELEGRAM_BOT_TOKEN is not set. Set it in your environment before running the bot.');
     process.exit(1);
   }
-  console.log('Starting Selam Frame Telegram Bot (long polling mode)...');
-  await bot.start({
-    onStart: (botInfo) => {
-      console.log(`Telegram Bot @${botInfo.username} is running.`);
-    },
+
+  console.log('Starting Selam Frame Telegram Bot (Telegraf long polling mode)...');
+
+  process.once('SIGINT', () => bot.stop('SIGINT'));
+  process.once('SIGTERM', () => bot.stop('SIGTERM'));
+
+  await bot.launch(() => {
+    console.log('Selam Frame Telegram Bot is running.');
   });
 }
 
