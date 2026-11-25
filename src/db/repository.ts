@@ -744,6 +744,7 @@ export async function createGenerationJobRecord(input: {
 	originalHeight: number;
 	outputFormat: OutputFormat;
 	layers: CompositionLayer[];
+	status?: "PENDING" | "PROCESSING";
 }): Promise<GenerationJobRecord> {
 	try {
 		const inserted = await db
@@ -753,7 +754,7 @@ export async function createGenerationJobRecord(input: {
 				sessionKey: input.sessionKey,
 				templateId: input.templateId,
 				category: input.category,
-				status: "PROCESSING",
+				status: input.status ?? "PROCESSING",
 				originalImageKey: input.originalImageKey,
 				originalWidth: input.originalWidth,
 				originalHeight: input.originalHeight,
@@ -779,6 +780,44 @@ export async function createGenerationJobRecord(input: {
 	} catch (error) {
 		console.error("Database error creating generation job:", error);
 		throw new Error("Failed to create generation job.", { cause: error });
+	}
+}
+
+export async function claimPendingGenerationJob(
+	jobId: number,
+	templateId: number,
+	category: PhotoCategory,
+	layers: CompositionLayer[],
+): Promise<GenerationJobRecord | null> {
+	try {
+		const updated = await db
+			.update(generationJobs)
+			.set({
+				templateId,
+				category,
+				status: "PROCESSING",
+			})
+			.where(and(eq(generationJobs.id, jobId), eq(generationJobs.status, "PENDING")))
+			.returning();
+
+		if (!updated[0]) return null;
+
+		if (layers.length > 0) {
+			await db.insert(generationLayers).values(
+				layers.map((layer, index) => ({
+					generationJobId: jobId,
+					layerType: layer.type,
+					assetId: layer.assetId ?? null,
+					configuration: layer,
+					sortOrder: index,
+				})),
+			);
+		}
+
+		return mapJobRow(updated[0]);
+	} catch (error) {
+		console.error("Database error claiming pending generation job:", error);
+		throw new Error("Failed to start generation job.", { cause: error });
 	}
 }
 
