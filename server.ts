@@ -59,6 +59,7 @@ import { composePhoto } from './src/lib/image/composer.ts';
 import { verifyTelegramInitData } from './src/lib/auth/telegram.ts';
 import {
   createTelegramWebhookMiddleware,
+  getTelegramBot,
   sendGeneratedImageToTelegramUser,
 } from './src/lib/telegram/bot.ts';
 import type { AssetCategory, CompositionLayer, PhotoCategory } from './src/shared/types.ts';
@@ -1093,6 +1094,105 @@ async function createApp() {
     } catch (error) {
       console.error('Cleanup error:', error);
       res.status(500).json({ error: 'Retention cleanup failed.' });
+    }
+  });
+
+  app.get('/api/admin/telegram/webhook', requireAdmin, async (_req, res) => {
+    try {
+      const bot = getTelegramBot();
+      if (!bot) {
+        res.json({
+          botConfigured: false,
+          botUsername: null,
+          url: null,
+          pendingUpdateCount: 0,
+          lastErrorMessage: null,
+        });
+        return;
+      }
+      const [info, me] = await Promise.all([
+        bot.telegram.getWebhookInfo(),
+        bot.telegram.getMe(),
+      ]);
+      res.json({
+        botConfigured: true,
+        botUsername: me.username || null,
+        url: info.url || null,
+        pendingUpdateCount: info.pending_update_count ?? 0,
+        lastErrorMessage: info.last_error_message || null,
+      });
+    } catch (error) {
+      console.error('Get Telegram webhook info error:', error);
+      res.status(500).json({ error: 'Failed to inspect Telegram webhook status.' });
+    }
+  });
+
+  app.post('/api/admin/telegram/webhook', requireAdmin, async (req, res) => {
+    try {
+      const bot = getTelegramBot();
+      if (!bot) {
+        res.status(400).json({
+          error: 'TELEGRAM_BOT_TOKEN is not configured on the server.',
+        });
+        return;
+      }
+
+      const requestedBase =
+        typeof req.body?.baseUrl === 'string' && req.body.baseUrl.trim()
+          ? req.body.baseUrl.trim()
+          : '';
+      const envAppUrl =
+        process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL'
+          ? process.env.APP_URL.trim()
+          : '';
+      const host = req.get('host');
+      const inferredBase = host ? `${req.protocol}://${host}` : '';
+      const base = (requestedBase || envAppUrl || inferredBase).replace(/\/+$/, '');
+
+      if (!base.startsWith('https://')) {
+        res.status(400).json({
+          error:
+            'Telegram requires a public HTTPS URL for webhooks. Provide an https:// URL or access the Admin Dashboard over HTTPS.',
+        });
+        return;
+      }
+
+      const webhookUrl = base.endsWith('/api/telegram/webhook')
+        ? base
+        : `${base}/api/telegram/webhook`;
+
+      await bot.telegram.setWebhook(webhookUrl, {
+        secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined,
+      });
+      const info = await bot.telegram.getWebhookInfo();
+
+      res.json({
+        ok: true,
+        webhookUrl: info.url || webhookUrl,
+        pendingUpdateCount: info.pending_update_count ?? 0,
+        lastErrorMessage: info.last_error_message || null,
+      });
+    } catch (error) {
+      console.error('Set Telegram webhook error:', error);
+      res.status(500).json({
+        error:
+          error instanceof Error ? error.message : 'Failed to configure Telegram webhook.',
+      });
+    }
+  });
+
+  app.delete('/api/admin/telegram/webhook', requireAdmin, async (_req, res) => {
+    try {
+      const bot = getTelegramBot();
+      if (!bot) {
+        res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is not configured on the server.' });
+        return;
+      }
+      await bot.telegram.deleteWebhook();
+      res.json({ ok: true, url: null });
+    } catch (error) {
+      console.error('Delete Telegram webhook error:', error);
+      res.status(500).json({ error: 'Failed to remove Telegram webhook.' });
     }
   });
 

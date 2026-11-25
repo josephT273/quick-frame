@@ -5,6 +5,7 @@ import {
   FileText,
   ImagePlus,
   LayoutTemplate,
+  Link2,
   Loader2,
   LogIn,
   Plus,
@@ -77,7 +78,7 @@ export function AdminDashboard({
     highlightPhrase: 'ብቻውን መራው',
     primaryColor: DEFAULT_PALETTE.primary,
     accentColor: DEFAULT_PALETTE.accent,
-    showBibleVerse: false,
+    showBibleVerse: true,
     isActive: true,
     isDefault: false,
     sortOrder: 10,
@@ -91,22 +92,43 @@ export function AdminDashboard({
   const [newAssetFeatured, setNewAssetFeatured] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState(false);
 
+  // Telegram webhook state
+  const [webhookStatus, setWebhookStatus] = useState<{
+    botConfigured: boolean;
+    botUsername: string | null;
+    url: string | null;
+    pendingUpdateCount: number;
+    lastErrorMessage: string | null;
+  } | null>(null);
+  const [webhookBaseUrl, setWebhookBaseUrl] = useState(() =>
+    typeof window !== 'undefined' ? window.location.origin : ''
+  );
+  const [configuringWebhook, setConfiguringWebhook] = useState(false);
+
   const loadSectionData = useCallback(async () => {
     if (!user || user.role !== 'ADMIN') return;
     setLoading(true);
     try {
-      const [statsRes, tplRes, assetRes, settingsRes, usersRes] = await Promise.all([
+      const [statsRes, tplRes, assetRes, settingsRes, usersRes, webhookRes] = await Promise.all([
         apiFetch<AdminStats>('/api/admin/stats'),
         apiFetch<{ templates: TemplateRecord[] }>('/api/admin/templates'),
         apiFetch<{ assets: AssetRecord[] }>('/api/admin/assets'),
         apiFetch<{ settings: AppSettings }>('/api/admin/settings'),
         apiFetch<{ users: AdminUserRow[] }>('/api/admin/users'),
+        apiFetch<{
+          botConfigured: boolean;
+          botUsername: string | null;
+          url: string | null;
+          pendingUpdateCount: number;
+          lastErrorMessage: string | null;
+        }>('/api/admin/telegram/webhook'),
       ]);
       setStats(statsRes);
       setTemplates(tplRes.templates);
       setAssets(assetRes.assets);
       setSettings(settingsRes.settings);
       setUsers(usersRes.users);
+      setWebhookStatus(webhookRes);
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -470,6 +492,65 @@ export function AdminDashboard({
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Cleanup failed.' });
+    }
+  };
+
+  const handleConfigureWebhook = async () => {
+    setConfiguringWebhook(true);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{
+        ok: boolean;
+        webhookUrl: string;
+        pendingUpdateCount: number;
+        lastErrorMessage: string | null;
+      }>('/api/admin/telegram/webhook', {
+        method: 'POST',
+        body: JSON.stringify({ baseUrl: webhookBaseUrl }),
+      });
+      setWebhookStatus((prev) =>
+        prev
+          ? {
+              ...prev,
+              url: res.webhookUrl,
+              pendingUpdateCount: res.pendingUpdateCount,
+              lastErrorMessage: res.lastErrorMessage,
+            }
+          : prev
+      );
+      setFeedback({
+        type: 'ok',
+        text: `Telegram webhook configured: ${res.webhookUrl}`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to configure Telegram webhook.',
+      });
+    } finally {
+      setConfiguringWebhook(false);
+    }
+  };
+
+  const handleDeleteWebhook = async () => {
+    setConfiguringWebhook(true);
+    setFeedback(null);
+    try {
+      await apiFetch('/api/admin/telegram/webhook', { method: 'DELETE' });
+      setWebhookStatus((prev) =>
+        prev ? { ...prev, url: null, lastErrorMessage: null } : prev
+      );
+      setFeedback({
+        type: 'ok',
+        text: 'Telegram webhook removed (bot can now run in polling mode).',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to remove Telegram webhook.',
+      });
+    } finally {
+      setConfiguringWebhook(false);
     }
   };
 
@@ -1090,6 +1171,7 @@ export function AdminDashboard({
 
         {/* CONTENT & APPLICATION SETTINGS */}
         {section === 'settings' && settings && (
+          <div className="space-y-6">
           <form
             onSubmit={handleSaveSettings}
             className="bg-white rounded-2xl border border-[#E2DAC5] p-6 space-y-6"
@@ -1254,6 +1336,86 @@ export function AdminDashboard({
               </button>
             </div>
           </form>
+
+          <div className="bg-white rounded-2xl border border-[#E2DAC5] p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFE9D8] pb-4">
+              <div>
+                <h2 className="text-base font-bold text-[#123B32]">
+                  Telegram Bot Webhook
+                </h2>
+                <p className="text-xs text-[#5A615D] mt-0.5">
+                  Register this server&apos;s webhook endpoint with Telegram in one click.
+                </p>
+              </div>
+              {webhookStatus?.botUsername && (
+                <span className="px-2.5 py-1 rounded-full bg-[#F7F3E8] border border-[#E2DAC5] text-xs font-semibold text-[#123B32]">
+                  @{webhookStatus.botUsername}
+                </span>
+              )}
+            </div>
+
+            {!webhookStatus?.botConfigured ? (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                <code>TELEGRAM_BOT_TOKEN</code> is not set in the server environment yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="text-xs text-[#3C4440] space-y-1">
+                  <div>
+                    <span className="font-semibold">Current Webhook:</span>{' '}
+                    <span className="font-mono break-all">
+                      {webhookStatus.url || 'Not configured (polling mode)'}
+                    </span>
+                  </div>
+                  {webhookStatus.lastErrorMessage && (
+                    <div className="text-red-700">
+                      <span className="font-semibold">Last Telegram Error:</span>{' '}
+                      {webhookStatus.lastErrorMessage}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="flex-1 min-w-[240px]">
+                    <label className="block text-xs font-semibold text-[#3C4440] mb-1">
+                      Public HTTPS App URL
+                    </label>
+                    <input
+                      type="url"
+                      value={webhookBaseUrl}
+                      onChange={(e) => setWebhookBaseUrl(e.target.value)}
+                      placeholder="https://your-domain.com"
+                      className="w-full rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs font-mono"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={configuringWebhook}
+                    onClick={handleConfigureWebhook}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#123B32] text-[#F7F3E8] text-xs font-semibold hover:bg-[#0D2B24] disabled:opacity-50"
+                  >
+                    {configuringWebhook ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#D6AE55]" />
+                    ) : (
+                      <Link2 className="w-4 h-4 text-[#D6AE55]" />
+                    )}
+                    <span>Configure Webhook</span>
+                  </button>
+                  {webhookStatus.url && (
+                    <button
+                      type="button"
+                      disabled={configuringWebhook}
+                      onClick={handleDeleteWebhook}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D8D0BA] text-xs font-semibold text-[#5A615D] hover:bg-[#F7F3E8] disabled:opacity-50"
+                    >
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          </div>
         )}
 
         {/* USERS & ROLES */}
