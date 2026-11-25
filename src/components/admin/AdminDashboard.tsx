@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api.ts';
 import { ASSET_CATEGORY_LABELS, DEFAULT_PALETTE } from '../../shared/defaults.ts';
+import { TemplateStudio } from './TemplateStudio.tsx';
 import type {
   AdminStats,
   AppSettings,
@@ -88,8 +89,10 @@ export function AdminDashboard({
   const assetInputRef = useRef<HTMLInputElement>(null);
   const [newAssetName, setNewAssetName] = useState('');
   const [newAssetDesc, setNewAssetDesc] = useState('');
-  const [newAssetCat, setNewAssetCat] = useState<AssetCategory>('CHURCH_LOGOS');
+  const [newAssetCat, setNewAssetCat] = useState<AssetCategory>('FRAMES');
   const [newAssetFeatured, setNewAssetFeatured] = useState(false);
+  const [removeBackground, setRemoveBackground] = useState(true);
+  const [convertToSvg, setConvertToSvg] = useState(true);
   const [uploadingAsset, setUploadingAsset] = useState(false);
 
   // Telegram webhook state
@@ -393,6 +396,43 @@ export function AdminDashboard({
     }
   };
 
+  const handleSaveStudioTemplate = async (payload: {
+    id?: number;
+    name: string;
+    slug: string;
+    description: string;
+    category: PhotoCategory;
+    isActive: boolean;
+    isDefault: boolean;
+    sortOrder: number;
+    configuration: TemplateRecord['configuration'];
+  }) => {
+    setFeedback(null);
+    try {
+      if (payload.id) {
+        await apiFetch(`/api/admin/templates/${payload.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: 'ok', text: `Template "${payload.name}" updated.` });
+      } else {
+        await apiFetch('/api/admin/templates', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setFeedback({ type: 'ok', text: `Template "${payload.name}" published.` });
+      }
+      setEditingTemplate(null);
+      await loadSectionData();
+      await onDataMutated();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save template.',
+      });
+    }
+  };
+
   const handleDeleteTemplate = async (id: number, name: string) => {
     setFeedback(null);
     try {
@@ -418,6 +458,8 @@ export function AdminDashboard({
       form.append('description', newAssetDesc.trim());
       form.append('category', newAssetCat);
       form.append('isFeatured', String(newAssetFeatured));
+      form.append('removeBackground', String(removeBackground));
+      form.append('convertToSvg', String(convertToSvg));
       await apiFetch('/api/admin/assets', { method: 'POST', body: form });
       setNewAssetName('');
       setNewAssetDesc('');
@@ -795,252 +837,72 @@ export function AdminDashboard({
           </div>
         )}
 
-        {/* TEMPLATES CRUD */}
+        {/* TEMPLATES MANAGEMENT (PHOTOSHOP-LIKE STUDIO) */}
         {section === 'templates' && (
-          <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
-            <div className="xl:col-span-3 space-y-3">
+          <div className="space-y-6">
+            <TemplateStudio
+              assets={assets}
+              editingTemplate={editingTemplate}
+              onCancelEdit={() => setEditingTemplate(null)}
+              onSaveTemplate={handleSaveStudioTemplate}
+            />
+
+            <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h1 className="text-xl font-bold text-[#123B32]">Templates ({templates.length})</h1>
-                <button
-                  type="button"
-                  onClick={resetNewTemplateForm}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#123B32] text-[#F7F3E8] text-xs font-semibold"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>New Template</span>
-                </button>
+                <h2 className="text-base font-bold text-[#123B32]">
+                  Saved Templates ({templates.length})
+                </h2>
               </div>
-
-              {templates.map((tpl) => (
-                <div
-                  key={tpl.id}
-                  className="bg-white rounded-2xl border border-[#E2DAC5] p-4 flex items-start justify-between gap-4"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#123B32]">
-                      {tpl.name}{' '}
-                      <span className="font-mono text-xs font-normal text-[#7A807C]">
-                        v{tpl.version}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#5A615D] mt-0.5">{tpl.description}</p>
-                    <div className="mt-2 text-[11px] text-[#6E7571] flex items-center flex-wrap gap-2">
-                      <span>{tpl.category}</span>
-                      <span>·</span>
-                      <span>{tpl.isActive ? 'Active' : 'Disabled'}</span>
-                      {tpl.isDefault && (
-                        <>
-                          <span>·</span>
-                          <span className="text-[#123B32] font-semibold">Default</span>
-                        </>
-                      )}
-                      <span>·</span>
-                      <span>{tpl.configuration.defaultHeadline}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => startEditTemplate(tpl)}
-                      className="px-3 py-1.5 rounded-lg border border-[#D8D0BA] text-xs font-semibold text-[#123B32] hover:bg-[#F7F3E8]"
+              {templates.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-[#E2DAC5] p-6 text-center text-xs text-[#5A615D]">
+                  No templates created yet. Use the Template Studio above to design and publish your first template.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {templates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="bg-white rounded-2xl border border-[#E2DAC5] p-4 flex items-center justify-between gap-4"
                     >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTemplate(tpl.id, tpl.name)}
-                      aria-label={`Delete ${tpl.name}`}
-                      className="p-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <form
-              onSubmit={handleSaveTemplate}
-              className="xl:col-span-2 bg-white rounded-2xl border border-[#E2DAC5] p-5 space-y-3.5 h-fit"
-            >
-              <h2 className="text-sm font-bold text-[#123B32]">
-                {editingTemplate ? `Edit "${editingTemplate.name}"` : 'Create New Template'}
-              </h2>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="tpl-name" className="block text-xs font-semibold text-[#3C4440] mb-1">
-                    Name
-                  </label>
-                  <input
-                    id="tpl-name"
-                    required
-                    value={tplForm.name}
-                    onChange={(e) => setTplForm({ ...tplForm, name: e.target.value })}
-                    className="w-full rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="tpl-slug" className="block text-xs font-semibold text-[#3C4440] mb-1">
-                    Slug
-                  </label>
-                  <input
-                    id="tpl-slug"
-                    required
-                    value={tplForm.slug}
-                    onChange={(e) => setTplForm({ ...tplForm, slug: e.target.value })}
-                    placeholder="minimal-portrait-gold"
-                    className="w-full rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="tpl-desc" className="block text-xs font-semibold text-[#3C4440] mb-1">
-                  Description
-                </label>
-                <input
-                  id="tpl-desc"
-                  required
-                  value={tplForm.description}
-                  onChange={(e) => setTplForm({ ...tplForm, description: e.target.value })}
-                  className="w-full rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="tpl-cat" className="block text-xs font-semibold text-[#3C4440] mb-1">
-                    Category
-                  </label>
-                  <select
-                    id="tpl-cat"
-                    value={tplForm.category}
-                    onChange={(e) =>
-                      setTplForm({ ...tplForm, category: e.target.value as PhotoCategory })
-                    }
-                    className="w-full rounded-lg border border-[#D8D0BA] px-2.5 py-2 text-xs"
-                  >
-                    <option value="SINGLE">Single Person</option>
-                    <option value="GROUP">Group Photograph</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="tpl-order" className="block text-xs font-semibold text-[#3C4440] mb-1">
-                    Sort Order
-                  </label>
-                  <input
-                    id="tpl-order"
-                    type="number"
-                    value={tplForm.sortOrder}
-                    onChange={(e) =>
-                      setTplForm({ ...tplForm, sortOrder: Number(e.target.value) })
-                    }
-                    className="w-full rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="tpl-headline" className="block text-xs font-semibold text-[#3C4440] mb-1">
-                  Default Amharic Headline
-                </label>
-                <input
-                  id="tpl-headline"
-                  required
-                  value={tplForm.headline}
-                  onChange={(e) => setTplForm({ ...tplForm, headline: e.target.value })}
-                  className="w-full rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs"
-                />
-              </div>
-
-              <label className="flex items-center gap-2 text-xs font-medium text-[#242424]">
-                <input
-                  type="checkbox"
-                  checked={tplForm.showBibleVerse}
-                  onChange={(e) => setTplForm({ ...tplForm, showBibleVerse: e.target.checked })}
-                  className="accent-[#123B32]"
-                />
-                <span>Include Bible Verse & Reference Layer</span>
-              </label>
-
-              {tplForm.showBibleVerse && (
-                <div className="space-y-2.5 pl-3 border-l border-[#DED6C1]">
-                  <textarea
-                    rows={2}
-                    value={tplForm.verse}
-                    onChange={(e) => setTplForm({ ...tplForm, verse: e.target.value })}
-                    placeholder="Bible verse"
-                    className="w-full rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      value={tplForm.reference}
-                      onChange={(e) => setTplForm({ ...tplForm, reference: e.target.value })}
-                      placeholder="Reference"
-                      className="w-full rounded-lg border border-[#D8D0BA] px-3 py-1.5 text-xs"
-                    />
-                    <input
-                      value={tplForm.highlightPhrase}
-                      onChange={(e) =>
-                        setTplForm({ ...tplForm, highlightPhrase: e.target.value })
-                      }
-                      placeholder="Highlight phrase"
-                      className="w-full rounded-lg border border-[#D8D0BA] px-3 py-1.5 text-xs"
-                    />
-                  </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-bold text-sm text-[#123B32]">{tpl.name}</h3>
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#F7F3E8] border border-[#DED6C1]">
+                            {tpl.category}
+                          </span>
+                          {tpl.isDefault && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-[#D6AE55]/25 text-[#123B32]">
+                              Default
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#5A615D] mt-1 line-clamp-1">{tpl.description}</p>
+                        <p className="text-[11px] font-mono text-[#7C827E] mt-1">
+                          /{tpl.slug} · v{tpl.version} · {tpl.configuration.layers.length} layers
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEditTemplate(tpl)}
+                          className="px-3 py-1.5 rounded-lg border border-[#D8D0BA] text-xs font-semibold text-[#123B32] hover:bg-[#F7F3E8]"
+                        >
+                          Edit in Studio
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTemplate(tpl.id, tpl.name)}
+                          aria-label={`Delete ${tpl.name}`}
+                          className="p-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex items-center gap-2 text-xs">
-                  <input
-                    type="color"
-                    value={tplForm.primaryColor}
-                    onChange={(e) => setTplForm({ ...tplForm, primaryColor: e.target.value })}
-                    className="w-7 h-7 rounded"
-                  />
-                  <span>Primary Scrim</span>
-                </label>
-                <label className="flex items-center gap-2 text-xs">
-                  <input
-                    type="color"
-                    value={tplForm.accentColor}
-                    onChange={(e) => setTplForm({ ...tplForm, accentColor: e.target.value })}
-                    className="w-7 h-7 rounded"
-                  />
-                  <span>Gold Accent</span>
-                </label>
-              </div>
-
-              <div className="flex items-center gap-4">
-                <label className="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={tplForm.isActive}
-                    onChange={(e) => setTplForm({ ...tplForm, isActive: e.target.checked })}
-                    className="accent-[#123B32]"
-                  />
-                  <span>Published</span>
-                </label>
-                <label className="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={tplForm.isDefault}
-                    onChange={(e) => setTplForm({ ...tplForm, isDefault: e.target.checked })}
-                    className="accent-[#123B32]"
-                  />
-                  <span>Default for Category</span>
-                </label>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-[#123B32] hover:bg-[#0D2B24] text-[#F7F3E8] text-xs font-semibold transition-colors"
-              >
-                {editingTemplate ? 'Save Template Version' : 'Publish Template'}
-              </button>
-            </form>
+            </div>
           </div>
         )}
 
@@ -1048,14 +910,17 @@ export function AdminDashboard({
         {section === 'assets' && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-[#E2DAC5] p-5">
-              <h1 className="text-base font-bold text-[#123B32] mb-3">
-                Upload Reusable Library Asset (PNG, SVG, WebP)
+              <h1 className="text-base font-bold text-[#123B32] mb-1">
+                Upload Frame or Overlay (PNG, JPEG, WebP, SVG)
               </h1>
+              <p className="text-xs text-[#5A615D] mb-3">
+                Upload any frame image and optionally remove its background or convert it into a scalable SVG overlay.
+              </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
                 <input
                   value={newAssetName}
                   onChange={(e) => setNewAssetName(e.target.value)}
-                  placeholder="Asset name (e.g. Addis Fellowship Logo)"
+                  placeholder="Frame name (e.g. Gold Border Frame)"
                   className="rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs"
                 />
                 <select
@@ -1078,21 +943,41 @@ export function AdminDashboard({
                   className="rounded-lg border border-[#D8D0BA] px-3 py-2 text-xs"
                 />
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-xs text-[#242424]">
-                  <input
-                    type="checkbox"
-                    checked={newAssetFeatured}
-                    onChange={(e) => setNewAssetFeatured(e.target.checked)}
-                    className="accent-[#123B32]"
-                  />
-                  <span>Mark as featured asset</span>
-                </label>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="flex items-center gap-2 text-xs text-[#242424]">
+                    <input
+                      type="checkbox"
+                      checked={removeBackground}
+                      onChange={(e) => setRemoveBackground(e.target.checked)}
+                      className="accent-[#123B32]"
+                    />
+                    <span>Remove white background (transparent)</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-[#242424]">
+                    <input
+                      type="checkbox"
+                      checked={convertToSvg}
+                      onChange={(e) => setConvertToSvg(e.target.checked)}
+                      className="accent-[#123B32]"
+                    />
+                    <span>Convert to SVG overlay</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-[#242424]">
+                    <input
+                      type="checkbox"
+                      checked={newAssetFeatured}
+                      onChange={(e) => setNewAssetFeatured(e.target.checked)}
+                      className="accent-[#123B32]"
+                    />
+                    <span>Featured</span>
+                  </label>
+                </div>
 
                 <input
                   ref={assetInputRef}
                   type="file"
-                  accept="image/png,image/svg+xml,image/webp,.png,.svg,.webp"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml,.png,.jpg,.jpeg,.webp,.svg"
                   className="hidden"
                   onChange={handleUploadAdminAsset}
                 />
@@ -1107,7 +992,7 @@ export function AdminDashboard({
                   ) : (
                     <ImagePlus className="w-3.5 h-3.5 text-[#D6AE55]" />
                   )}
-                  <span>Choose & Upload Asset</span>
+                  <span>Choose &amp; Upload Frame</span>
                 </button>
               </div>
             </div>
