@@ -8,6 +8,7 @@ interface ExportModalProps {
     exifCorrected?: boolean;
     fileSize?: number;
     telegramSent?: boolean;
+    telegramError?: string | null;
   };
   onClose: () => void;
   canSendTelegram: boolean;
@@ -18,14 +19,21 @@ export function ExportModal({ job, onClose, canSendTelegram }: ExportModalProps)
   const [telegramStatus, setTelegramStatus] = useState<{
     type: 'success' | 'error';
     message: string;
-  } | null>(() =>
-    job.telegramSent
-      ? {
-          type: 'success',
-          message: 'Sent to your private Telegram chat as a lossless file.',
-        }
-      : null
-  );
+  } | null>(() => {
+    if (job.telegramSent) {
+      return {
+        type: 'success',
+        message: 'Sent to your private Telegram chat as a lossless file.',
+      };
+    }
+    if (job.telegramError) {
+      return {
+        type: 'error',
+        message: job.telegramError,
+      };
+    }
+    return null;
+  });
 
   const handleSendTelegram = async () => {
     setSending(true);

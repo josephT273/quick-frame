@@ -432,6 +432,16 @@ export function getTelegramBot(): Telegraf | null {
 
         if (!delivery.ok) {
           await ctx.reply(delivery.error);
+        } else {
+          try {
+            await ctx.editMessageText(
+              category === "GROUP"
+                ? "✅ Group template applied and sent as a lossless file."
+                : "✅ Individual template applied and sent as a lossless file.",
+            );
+          } catch {
+            // Ignore if message cannot be edited
+          }
         }
       } catch (renderError) {
         const errMsg =
@@ -541,11 +551,11 @@ export async function sendGeneratedImageToTelegramUser(params: {
     );
     return { ok: true, method: "document" };
   } catch (error) {
-    console.error("Telegram delivery error:", error);
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("Telegram delivery error:", detail, error);
     return {
       ok: false,
-      error:
-        "Could not deliver the file via Telegram right now. Make sure you have started a chat with the bot; your generated image remains available to download.",
+      error: `Could not deliver the file via Telegram (${detail}). Make sure you have started a chat with the bot; your generated image remains available to download.`,
     };
   }
 }

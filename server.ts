@@ -734,6 +734,7 @@ export async function createApiApp(): Promise<express.Express> {
 				}
 
 				let telegramSent = false;
+				let telegramError: string | null = null;
 				if (req.authUser?.telegramUserId) {
 					const ext = composed.format === "jpeg" ? "jpg" : "png";
 					const delivery = await sendGeneratedImageToTelegramUser({
@@ -746,6 +747,10 @@ export async function createApiApp(): Promise<express.Express> {
 								: "እኔም እገኛለዉ — Selam Frame",
 					});
 					telegramSent = delivery.ok;
+					if (!delivery.ok) {
+						telegramError = delivery.error;
+						console.error("Auto-send to Telegram failed:", delivery.error);
+					}
 				}
 
 				const skParam = req.sessionKey
@@ -757,6 +762,7 @@ export async function createApiApp(): Promise<express.Express> {
 						exifCorrected: composed.exifCorrected,
 						fileSize: composed.buffer.length,
 						telegramSent,
+						telegramError,
 						previewUrl: `/api/generations/${job.id}/file${skParam ? `?${skParam}` : ""}`,
 						downloadUrl: `/api/generations/${job.id}/file?download=1${skParam ? `&${skParam}` : ""}`,
 					},
