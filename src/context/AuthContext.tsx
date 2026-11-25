@@ -1,6 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut as fbSignOut } from 'firebase/auth';
-import { auth, googleAuthProvider } from '../lib/firebase.ts';
+import { authClient } from '../lib/neon-auth.ts';
 import { apiFetch, setApiAuthToken } from '../lib/api.ts';
 import { getTelegramWebApp, initTelegramWebApp } from '../lib/telegram/webapp.ts';
 import type { AuthUser } from '../shared/types.ts';
@@ -51,11 +50,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+    if (!authClient) {
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
       try {
-        if (fbUser) {
-          const idToken = await fbUser.getIdToken();
-          setApiAuthToken(idToken);
+        let headerJwt: string | null = null;
+        const { data: sessionData } = await authClient.getSession({
+          fetchOptions: {
+            onSuccess: (ctx) => {
+              headerJwt = ctx.response.headers.get('set-auth-jwt');
+            },
+          },
+        });
+        if (cancelled) return;
+
+        if (sessionData?.user) {
+          const sessionToken = sessionData.session?.token ?? null;
+          const jwt =
+            headerJwt ||
+            (sessionToken && sessionToken.split('.').length === 3 ? sessionToken : null);
+          setApiAuthToken(jwt);
           await refreshUser();
         } else {
           setApiAuthToken(null);
@@ -64,26 +82,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         console.error('Auth state sync error:', err);
       } finally {
-        setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
-    });
+    })();
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+    };
   }, [refreshUser]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
+    if (!authClient) {
+      setAuthError('Neon Auth is not configured (missing VITE_NEON_AUTH_URL).');
+      return;
+    }
     try {
-      const cred = await signInWithPopup(auth, googleAuthProvider);
-      const idToken = await cred.user.getIdToken();
-      setApiAuthToken(idToken);
-      await refreshUser();
+      const { error } = await authClient.signIn.social({
+        provider: 'google',
+        callbackURL: window.location.href,
+      });
+      if (error) {
+        setAuthError(error.message || 'Sign-in failed.');
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : 'Sign-in was cancelled or failed.';
       setAuthError(message);
     }
-  }, [refreshUser]);
+  }, []);
 
   const signOut = useCallback(async () => {
     setAuthError(null);
@@ -91,7 +120,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       return;
     }
-    await fbSignOut(auth);
+    if (authClient) {
+      await authClient.signOut();
+    }
     setApiAuthToken(null);
     setUser(null);
   }, []);

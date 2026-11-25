@@ -194,7 +194,7 @@ export interface AuthUser {
   lastName: string | null;
   role: UserRole;
   status: string;
-  authSource: 'telegram' | 'firebase';
+  authSource: 'telegram' | 'neon';
 }
 
 export interface UploadedPhotoInfo {

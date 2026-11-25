@@ -217,14 +217,17 @@ export async function ensureSeeded(): Promise<void> {
   return seedPromise;
 }
 
-export async function upsertFirebaseUser(
+export async function upsertNeonAuthUser(
   uid: string,
   email: string | null,
-  displayName?: string | null
+  displayName?: string | null,
+  isNeonAdmin?: boolean
 ): Promise<AuthUser> {
   try {
     const normalizedEmail = email ? email.trim().toLowerCase() : null;
-    const shouldBeAdmin = Boolean(normalizedEmail && getAdminEmails().has(normalizedEmail));
+    const shouldBeAdmin = Boolean(
+      isNeonAdmin || (normalizedEmail && getAdminEmails().has(normalizedEmail))
+    );
     const parts = (displayName || '').trim().split(/\s+/);
     const firstName = parts[0] || (normalizedEmail ? normalizedEmail.split('@')[0] : 'Member');
     const lastName = parts.length > 1 ? parts.slice(1).join(' ') : null;
@@ -267,10 +270,10 @@ export async function upsertFirebaseUser(
       lastName: row.lastName,
       role: row.role as UserRole,
       status: row.status,
-      authSource: 'firebase',
+      authSource: 'neon',
     };
   } catch (error) {
-    console.error('Database error upserting Firebase user:', error);
+    console.error('Database error upserting Neon Auth user:', error);
     throw new Error('Unable to synchronize user account.', { cause: error });
   }
 }

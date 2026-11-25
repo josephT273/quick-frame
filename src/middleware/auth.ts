@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { verifyNeonAuthToken } from '../lib/neon-auth-server.ts';
 import { verifyTelegramInitData } from '../lib/auth/telegram.ts';
-import { upsertFirebaseUser, upsertTelegramUser } from '../db/repository.ts';
+import { upsertNeonAuthUser, upsertTelegramUser } from '../db/repository.ts';
 import type { AuthUser } from '../shared/types.ts';
 
 export interface AppRequest extends Request {
@@ -14,7 +14,7 @@ const SESSION_KEY_REGEX = /^[a-zA-Z0-9_-]{12,80}$/;
 /**
  * Resolves caller identity without blocking guest composition workflows:
  * 1. Verifies Telegram WebApp initData HMAC-SHA256 if X-Telegram-Init-Data header is supplied.
- * 2. Otherwise verifies Firebase ID token if Authorization: Bearer <token> is supplied.
+ * 2. Otherwise verifies Neon Auth JWT if Authorization: Bearer <token> is supplied.
  * 3. Extracts validated anonymous X-Session-Key (for standalone guest photo ownership isolation).
  */
 export async function resolveOptionalAuth(
@@ -48,14 +48,15 @@ export async function resolveOptionalAuth(
     const token = authHeader.slice('Bearer '.length).trim();
     if (token) {
       try {
-        const decoded = await adminAuth.verifyIdToken(token);
-        req.authUser = await upsertFirebaseUser(
+        const decoded = await verifyNeonAuthToken(token);
+        req.authUser = await upsertNeonAuthUser(
           decoded.uid,
-          decoded.email ?? null,
-          decoded.name ?? null
+          decoded.email,
+          decoded.name,
+          decoded.isAdmin
         );
       } catch (err) {
-        console.error('Invalid Firebase ID token:', err instanceof Error ? err.message : err);
+        console.error('Invalid Neon Auth token:', err instanceof Error ? err.message : err);
       }
     }
   }

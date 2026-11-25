@@ -2,10 +2,10 @@ import { getTelegramWebApp } from './telegram/webapp.ts';
 
 const SESSION_STORAGE_KEY = 'selam_frame_session_key';
 
-let inMemoryFirebaseToken: string | null = null;
+let inMemoryAuthToken: string | null = null;
 
 export function setApiAuthToken(token: string | null): void {
-  inMemoryFirebaseToken = token;
+  inMemoryAuthToken = token;
 }
 
 export function getOrCreateSessionKey(): string {
@@ -29,8 +29,8 @@ export function buildAuthHeaders(extra?: Record<string, string>): Record<string,
     'X-Session-Key': getOrCreateSessionKey(),
     ...extra,
   };
-  if (inMemoryFirebaseToken) {
-    headers['Authorization'] = `Bearer ${inMemoryFirebaseToken}`;
+  if (inMemoryAuthToken) {
+    headers['Authorization'] = `Bearer ${inMemoryAuthToken}`;
   }
   const tgInitData = getTelegramWebApp()?.initData;
   if (tgInitData) {
