@@ -1,6 +1,6 @@
 import { and, desc, eq, or, sql } from "drizzle-orm";
-import type { TelegramWebAppUser } from "../lib/auth/telegram.ts";
-import { DEFAULT_APP_SETTINGS, DEFAULT_TEMPLATES } from "../shared/defaults.ts";
+import type { TelegramWebAppUser } from "../lib/auth/telegram.js";
+import { DEFAULT_APP_SETTINGS, DEFAULT_TEMPLATES } from "../shared/defaults.js";
 import type {
   AdminStats,
   AppSettings,
@@ -15,8 +15,8 @@ import type {
   TemplateConfiguration,
   TemplateRecord,
   UserRole,
-} from "../shared/types.ts";
-import { db } from "./index.ts";
+} from "../shared/types.js";
+import { db } from "./index.js";
 import {
   applicationSettings,
   assets,
@@ -26,7 +26,7 @@ import {
   templateVersions,
   userAssets,
   users,
-} from "./schema.ts";
+} from "./schema.js";
 
 let seedPromise: Promise<void> | null = null;
 

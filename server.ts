@@ -28,15 +28,15 @@ import {
   updateTemplate,
   updateUserRoleAndStatus,
   upsertTelegramUser,
-} from "./src/db/repository.ts";
-import { verifyTelegramInitData } from "./src/lib/auth/telegram.ts";
-import { validateEnv } from "./src/lib/env.ts";
-import { composePhoto } from "./src/lib/image/composer.ts";
-import { convertFrameImageForOverlay } from "./src/lib/image/frame-converter.ts";
+} from "./src/db/repository.js";
+import { verifyTelegramInitData } from "./src/lib/auth/telegram.js";
+import { validateEnv } from "./src/lib/env.js";
+import { composePhoto } from "./src/lib/image/composer.js";
+import { convertFrameImageForOverlay } from "./src/lib/image/frame-converter.js";
 import {
   detectImageMimeFromBytes,
   sanitizeSvg,
-} from "./src/lib/security/svg-sanitizer.ts";
+} from "./src/lib/security/svg-sanitizer.js";
 import {
   cleanupExpiredObjects,
   deleteObject,
@@ -44,24 +44,24 @@ import {
   objectExists,
   readObject,
   saveObject,
-} from "./src/lib/storage/local-storage.ts";
+} from "./src/lib/storage/local-storage.js";
 import {
   createTelegramWebhookMiddleware,
   getTelegramBot,
   sendGeneratedImageToTelegramUser,
-} from "./src/lib/telegram/bot.ts";
+} from "./src/lib/telegram/bot.js";
 import {
   type AppRequest,
   createRateLimiter,
   requireAdmin,
   requireAuth,
   resolveOptionalAuth,
-} from "./src/middleware/auth.ts";
+} from "./src/middleware/auth.js";
 import type {
   AssetCategory,
   CompositionLayer,
   PhotoCategory,
-} from "./src/shared/types.ts";
+} from "./src/shared/types.js";
 import {
   adminAssetUpdateSchema,
   adminTemplateUpsertSchema,
@@ -70,7 +70,7 @@ import {
   createGenerationSchema,
   photoCategorySchema,
   updateUserRoleSchema,
-} from "./src/shared/validation.ts";
+} from "./src/shared/validation.js";
 
 const validatedEnv = validateEnv();
 const PORT = validatedEnv.PORT;

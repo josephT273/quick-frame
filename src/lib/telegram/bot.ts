@@ -13,15 +13,15 @@ import {
   markGenerationJobCompleted,
   markGenerationJobFailed,
   upsertTelegramUser,
-} from "../../db/repository";
-import type { CompositionLayer } from "../../shared/types";
-import { composePhoto } from "../image/composer";
-import { detectImageMimeFromBytes } from "../security/svg-sanitizer";
+} from "../../db/repository.js";
+import type { CompositionLayer } from "../../shared/types.js";
+import { composePhoto } from "../image/composer.js";
+import { detectImageMimeFromBytes } from "../security/svg-sanitizer.js";
 import {
   generateStorageKey,
   readObject,
   saveObject,
-} from "../storage/local-storage";
+} from "../storage/local-storage.js";
 
 let cachedBot: Telegraf | null = null;
 
