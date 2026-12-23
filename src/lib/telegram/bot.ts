@@ -96,10 +96,7 @@ export function getTelegramBot(): Telegraf | null {
       await ctx.reply(
         `${settings.telegramWelcomeMessage}\n\n📸 Send a photo right here in chat. The bot adds the official frame and sends it back.`,
         Markup.inlineKeyboard([
-          [
-            Markup.button.callback("Available Templates", "show_templates"),
-            Markup.button.callback("Help", "show_help"),
-          ],
+          [Markup.button.callback("Help", "show_help")],
         ]),
       );
     } catch (error) {
@@ -365,17 +362,6 @@ export function getTelegramBot(): Telegraf | null {
         "Failed to process your image file. Please try sending it again.",
       );
     }
-  });
-
-  bot.action("show_templates", async (ctx) => {
-    await ctx.answerCbQuery();
-    const templates = await listTemplates({ category: "GROUP" });
-    const active = templates.find((t) => t.isDefault) || templates[0];
-    await ctx.reply(
-      active
-        ? `The bot uses one official frame for every photo:\n• ${active.name} — ${active.description}`
-        : "The official frame is not configured yet.",
-    );
   });
 
   bot.action("show_help", async (ctx) => {
