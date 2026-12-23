@@ -8,38 +8,38 @@ import {
   getAdminStats,
   getAppSettings,
   getAssetById,
-  getGenerationJobById,
   getUserByTelegramId,
   listTemplates,
   markGenerationJobCompleted,
   markGenerationJobFailed,
   upsertTelegramUser,
-} from "../../db/repository.ts";
-import type { CompositionLayer, PhotoCategory } from "../../shared/types.ts";
-import { composePhoto } from "../image/composer.ts";
-import { detectImageMimeFromBytes } from "../security/svg-sanitizer.ts";
+} from "../../db/repository";
+import type { CompositionLayer } from "../../shared/types";
+import { composePhoto } from "../image/composer";
+import { detectImageMimeFromBytes } from "../security/svg-sanitizer";
 import {
   generateStorageKey,
   readObject,
   saveObject,
-} from "../storage/local-storage.ts";
+} from "../storage/local-storage";
 
 let cachedBot: Telegraf | null = null;
 
 const MAX_BOT_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 const HELP_TEXT = [
-  "How to Generate Your Framed Image",
+  "How to Get Your Framed Photo",
   "",
   "1. Send any photo (or uncompressed image file) directly to this chat. JPEG, PNG, or WebP, up to 25 MB.",
-  "2. Tap Individual (እኔም እገኛለዉ) or Group (እኛም እንገኛለን).",
-  "3. The bot applies the official frame and sends the finished image back as a lossless file.",
+  "2. The bot applies the official 15th Anniversary Graduation frame.",
+  "3. The bot sends the finished image back to you as a lossless file.",
   "",
+  "You do not need to choose a frame or a category. Every photo gets the same official frame.",
   "For the best quality, send the photo as a file, not as a compressed photo.",
   "",
   "Commands:",
-  "/app — open the Photo Generator Mini App to edit frames yourself",
-  "/templates — list the available frames",
+  "/help — show these steps",
+  "/templates — show the available frame",
   "/about — about Frames",
 ].join("\n");
 
@@ -92,12 +92,10 @@ export function getTelegramBot(): Telegraf | null {
         });
       }
       const settings = await getAppSettings();
-      const miniAppUrl = getMiniAppUrl();
 
       await ctx.reply(
-        `${settings.telegramWelcomeMessage}\n\n📸 Send a photo right here in chat (or open the Photo Generator Mini App) to get started.`,
+        `${settings.telegramWelcomeMessage}\n\n📸 Send a photo right here in chat. The bot adds the official frame and sends it back.`,
         Markup.inlineKeyboard([
-          [Markup.button.webApp("Open Photo Generator", miniAppUrl)],
           [
             Markup.button.callback("Available Templates", "show_templates"),
             Markup.button.callback("Help", "show_help"),
@@ -110,48 +108,25 @@ export function getTelegramBot(): Telegraf | null {
     }
   });
 
-  bot.command("app", async (ctx) => {
-    const miniAppUrl = getMiniAppUrl();
-    await ctx.reply(
-      "Tap below to launch the Frames photo studio.",
-      Markup.inlineKeyboard([
-        [Markup.button.webApp("Open Photo Generator", miniAppUrl)],
-      ]),
-    );
-  });
-
   bot.command("help", async (ctx) => {
-    await ctx.reply(
-      HELP_TEXT,
-      Markup.inlineKeyboard([
-        [Markup.button.webApp("Open Photo Generator", getMiniAppUrl())],
-      ]),
-    );
+    await ctx.reply(HELP_TEXT);
   });
 
   bot.command("templates", async (ctx) => {
     try {
-      const all = await listTemplates();
-      const single = all.filter((t) => t.category === "SINGLE");
-      const group = all.filter((t) => t.category === "GROUP");
+      const templates = await listTemplates({ category: "GROUP" });
+      const active = templates.find((t) => t.isDefault) || templates[0];
       const lines = [
-        "Available Templates:",
+        "The bot uses one official frame for every photo:",
         "",
-        "Single Person:",
-        ...(single.length ? single.map((t) => `• ${t.name} — ${t.description}`) : ["• None configured yet"]),
-        "",
-        "Group Photograph:",
-        ...(group.length ? group.map((t) => `• ${t.name} — ${t.description}`) : ["• None configured yet"]),
+        active
+          ? `• ${active.name} — ${active.description}`
+          : "• The official frame is not configured yet.",
       ];
-      await ctx.reply(
-        lines.join("\n"),
-        Markup.inlineKeyboard([
-          [Markup.button.webApp("Open Photo Generator", getMiniAppUrl())],
-        ]),
-      );
+      await ctx.reply(lines.join("\n"));
     } catch (error) {
       console.error("Telegram /templates error:", error);
-      await ctx.reply("Unable to load templates right now.");
+      await ctx.reply("Unable to load the frame right now.");
     }
   });
 
@@ -272,11 +247,11 @@ export function getTelegramBot(): Telegraf | null {
     const storageKey = generateStorageKey("uploads", extFromMime(detectedMime));
     await saveObject(storageKey, buffer);
 
-    const pendingJob = await createGenerationJobRecord({
+    const job = await createGenerationJobRecord({
       userId: authUser.id,
       sessionKey: null,
       templateId: null,
-      category: "SINGLE",
+      category: "GROUP",
       originalImageKey: storageKey,
       originalWidth: width,
       originalHeight: height,
@@ -285,23 +260,72 @@ export function getTelegramBot(): Telegraf | null {
       status: "PENDING",
     });
 
-    await params.reply(
-      "Is this an Individual or Group photograph?\nፎቶው የነጠላ (Individual) ነው ወይስ የቡድን (Group)?",
-      Markup.inlineKeyboard([
-        [
-          Markup.button.callback(
-            "👤 Individual (እኔም እገኛለዉ)",
-            `tpl_cat:SINGLE:${pendingJob.id}`,
-          ),
-        ],
-        [
-          Markup.button.callback(
-            "👥 Group (እኛም እንገኛለን)",
-            `tpl_cat:GROUP:${pendingJob.id}`,
-          ),
-        ],
-      ]),
-    );
+    await params.reply("⏳ Applying the official frame...");
+
+    try {
+      const templates = await listTemplates({ category: "GROUP" });
+      const template = templates.find((t) => t.isDefault) || templates[0];
+      if (!template) {
+        throw new Error("No active frame template is available.");
+      }
+
+      const claimed = await claimPendingGenerationJob(
+        job.id,
+        template.id,
+        "GROUP",
+        template.configuration.layers,
+      );
+      if (!claimed) {
+        await params.reply("This photo is already being processed.");
+        return;
+      }
+
+      const composed = await composePhoto({
+        originalPhotoBuffer: buffer,
+        layers: template.configuration.layers,
+        outputFormat: "png",
+        resolveAssetBuffer: async (layer: CompositionLayer) => {
+          if (!layer.assetId) return null;
+          const asset = await getAssetById(layer.assetId);
+          if (!asset || !asset.isActive) return null;
+          if (!asset.isPublic && asset.ownerUserId !== authUser.id) {
+            return null;
+          }
+          const buf = await readObject(asset.storageKey);
+          return { buffer: buf, mimeType: asset.mimeType };
+        },
+      });
+
+      const outKey = generateStorageKey("generated", "png");
+      await saveObject(outKey, composed.buffer);
+      await markGenerationJobCompleted(
+        job.id,
+        outKey,
+        composed.width,
+        composed.height,
+      );
+
+      const delivery = await sendGeneratedImageToTelegramUser({
+        telegramUserId: String(params.from.id),
+        buffer: composed.buffer,
+        filename: `frames-${job.id}.png`,
+        caption: "Frames — Your Framed Photo (Lossless File)",
+      });
+
+      if (!delivery.ok) {
+        await params.reply(delivery.error);
+      } else {
+        await params.reply("✅ Frame applied and sent as a lossless file.");
+      }
+    } catch (error) {
+      const errMsg =
+        error instanceof Error ? error.message : "Image compositing failed.";
+      await markGenerationJobFailed(job.id, errMsg);
+      console.error("Telegram template generation error:", error);
+      await params.reply(
+        "Could not generate the framed image. Please try sending your photo again.",
+      );
+    }
   }
 
   bot.on(message("photo"), async (ctx) => {
@@ -343,147 +367,20 @@ export function getTelegramBot(): Telegraf | null {
     }
   });
 
-  bot.action(/^tpl_cat:(SINGLE|GROUP):(\d+)$/, async (ctx) => {
-    const category = ctx.match[1] as PhotoCategory;
-    const jobId = Number(ctx.match[2]);
-
-    await ctx.answerCbQuery().catch(() => {});
-
-    const tgId = ctx.from ? String(ctx.from.id) : "";
-    const authUser = tgId ? await getUserByTelegramId(tgId) : null;
-    const existingJob = Number.isInteger(jobId)
-      ? await getGenerationJobById(jobId)
-      : null;
-
-    if (!authUser || !existingJob || existingJob.userId !== authUser.id) {
-      await ctx.reply(
-        "This photo session was not found or expired. Please send your photo again.",
-      );
-      return;
-    }
-
-    if (existingJob.status !== "PENDING") {
-      await ctx.reply("This photo is already being processed or has completed.");
-      return;
-    }
-
-    try {
-      await ctx.editMessageText(
-        category === "GROUP"
-          ? "⏳ Applying Group template (እኛም እንገኛለን)..."
-          : "⏳ Applying Individual template (እኔም እገኛለዉ)...",
-      );
-    } catch {
-      // Ignore if message cannot be edited
-    }
-
-    try {
-      const templates = await listTemplates({ category });
-      const template = templates.find((t) => t.isDefault) || templates[0];
-      if (!template) {
-        await ctx.reply(
-          "No active template is available for this category right now.",
-        );
-        return;
-      }
-
-      const claimed = await claimPendingGenerationJob(
-        existingJob.id,
-        template.id,
-        category,
-        template.configuration.layers,
-      );
-      if (!claimed) {
-        await ctx.reply("This photo is already being processed.");
-        return;
-      }
-
-      const originalPhotoBuffer = await readObject(existingJob.originalImageKey);
-
-      try {
-        const composed = await composePhoto({
-          originalPhotoBuffer,
-          layers: template.configuration.layers,
-          outputFormat: "png",
-          resolveAssetBuffer: async (layer: CompositionLayer) => {
-            if (!layer.assetId) return null;
-            const asset = await getAssetById(layer.assetId);
-            if (!asset || !asset.isActive) return null;
-            if (!asset.isPublic && asset.ownerUserId !== authUser.id) {
-              return null;
-            }
-            const buf = await readObject(asset.storageKey);
-            return { buffer: buf, mimeType: asset.mimeType };
-          },
-        });
-
-        const outKey = generateStorageKey("generated", "png");
-        await saveObject(outKey, composed.buffer);
-        await markGenerationJobCompleted(
-          existingJob.id,
-          outKey,
-          composed.width,
-          composed.height,
-        );
-
-        const caption =
-          category === "GROUP"
-            ? "Group Frame — Frames (Lossless File)"
-            : "Individual Frame — Frames (Lossless File)";
-
-        const delivery = await sendGeneratedImageToTelegramUser({
-          telegramUserId: tgId,
-          buffer: composed.buffer,
-          filename: `frames-${existingJob.id}.png`,
-          caption,
-        });
-
-        if (!delivery.ok) {
-          await ctx.reply(delivery.error);
-        } else {
-          try {
-            await ctx.editMessageText(
-              category === "GROUP"
-                ? "✅ Group template applied and sent as a lossless file."
-                : "✅ Individual template applied and sent as a lossless file.",
-            );
-          } catch {
-            // Ignore if message cannot be edited
-          }
-        }
-      } catch (renderError) {
-        const errMsg =
-          renderError instanceof Error
-            ? renderError.message
-            : "Image compositing failed.";
-        await markGenerationJobFailed(existingJob.id, errMsg);
-        throw renderError;
-      }
-    } catch (error) {
-      console.error("Telegram template generation error:", error);
-      await ctx.reply(
-        "Could not generate the framed image. Please try sending your photo again.",
-      );
-    }
-  });
-
   bot.action("show_templates", async (ctx) => {
     await ctx.answerCbQuery();
-    const all = await listTemplates();
-    const names = all.map(
-      (t) => `• ${t.name} (${t.category === "SINGLE" ? "Single" : "Group"})`,
+    const templates = await listTemplates({ category: "GROUP" });
+    const active = templates.find((t) => t.isDefault) || templates[0];
+    await ctx.reply(
+      active
+        ? `The bot uses one official frame for every photo:\n• ${active.name} — ${active.description}`
+        : "The official frame is not configured yet.",
     );
-    await ctx.reply(["Available Templates:", ...names].join("\n"));
   });
 
   bot.action("show_help", async (ctx) => {
     await ctx.answerCbQuery();
-    await ctx.reply(
-      HELP_TEXT,
-      Markup.inlineKeyboard([
-        [Markup.button.webApp("Open Photo Generator", getMiniAppUrl())],
-      ]),
-    );
+    await ctx.reply(HELP_TEXT);
   });
 
   cachedBot = bot;

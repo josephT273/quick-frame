@@ -75,7 +75,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   retentionHours: 72,
   dailyGenerationLimit: 50,
   telegramWelcomeMessage:
-    'Welcome to Frames!\n\nUpload your photo right here in chat or open the Frames Studio to apply frames and overlays at full lossless quality.',
+    'Welcome to Frames!\n\nSend your photo right here in chat. The bot adds the official frame at full lossless quality and sends it back.',
   maintenanceMode: false,
 };
 
