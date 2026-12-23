@@ -50,6 +50,7 @@ import {
   getTelegramBot,
   sendGeneratedImageToTelegramUser,
 } from "./src/lib/telegram/bot.js";
+import { verifyShareToken } from "./src/lib/telegram/share.js";
 import {
   type AppRequest,
   createRateLimiter,
@@ -377,6 +378,44 @@ export async function createApiApp(): Promise<express.Express> {
 		} catch (error) {
 			console.error("Serve uploaded photo error:", error);
 			res.status(404).json({ error: "Uploaded photograph not found." });
+		}
+	});
+
+	// Public share link for one completed generation. The token is a keyed
+	// HMAC of the job id, so other ids cannot be guessed.
+	app.get("/api/share/:id/:token", async (req, res) => {
+		try {
+			const id = Number(req.params.id);
+			if (!verifyShareToken(id, req.params.token)) {
+				res.status(404).json({ error: "Shared image not found." });
+				return;
+			}
+			const job = await getGenerationJobById(id);
+			if (!job || job.status !== "COMPLETED" || !job.generatedImageKey) {
+				res.status(404).json({ error: "Shared image not found." });
+				return;
+			}
+			const original = await readObject(job.generatedImageKey);
+			const wantsPreview = req.query.preview === "1";
+			let body = original;
+			if (wantsPreview) {
+				body = await sharp(original)
+					.rotate()
+					.resize({
+						width: 2000,
+						height: 2000,
+						fit: "inside",
+						withoutEnlargement: true,
+					})
+					.jpeg({ quality: 88 })
+					.toBuffer();
+			}
+			res.setHeader("Content-Type", wantsPreview ? "image/jpeg" : "image/png");
+			res.setHeader("Cache-Control", "public, max-age=3600");
+			res.send(body);
+		} catch (error) {
+			console.error("Share image error:", error);
+			res.status(500).json({ error: "Failed to load the shared image." });
 		}
 	});
 

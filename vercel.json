@@ -4,7 +4,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 60,
-      "includeFiles": "{public/fonts/**,public/template.png,src/assets/images/**}"
+      "includeFiles": "{public/fonts/**,public/template.png,public/help.mp4,src/assets/images/**}"
     }
   },
   "rewrites": [

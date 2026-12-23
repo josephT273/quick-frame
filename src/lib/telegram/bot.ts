@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import type { Request, Response } from "express";
 import sharp from "sharp";
 import { Markup, Telegraf } from "telegraf";
@@ -8,6 +10,7 @@ import {
   getAdminStats,
   getAppSettings,
   getAssetById,
+  getGenerationJobById,
   getUserByTelegramId,
   listTemplates,
   markGenerationJobCompleted,
@@ -22,6 +25,12 @@ import {
   readObject,
   saveObject,
 } from "../storage/local-storage.js";
+import {
+  buildShareImageUrl,
+  buildSharePayload,
+  getPublicBaseUrl,
+  verifyShareToken,
+} from "./share.js";
 
 let cachedBot: Telegraf | null = null;
 
@@ -39,7 +48,6 @@ const HELP_TEXT = [
   "",
   "Commands:",
   "/help — show these steps",
-  "/templates — show the available frame",
   "/about — about Frames",
 ].join("\n");
 
@@ -106,31 +114,33 @@ export function getTelegramBot(): Telegraf | null {
   });
 
   bot.command("help", async (ctx) => {
-    await ctx.reply(HELP_TEXT);
-  });
-
-  bot.command("templates", async (ctx) => {
-    try {
-      const templates = await listTemplates({ category: "GROUP" });
-      const active = templates.find((t) => t.isDefault) || templates[0];
-      const lines = [
-        "The bot uses one official frame for every photo:",
-        "",
-        active
-          ? `• ${active.name} — ${active.description}`
-          : "• The official frame is not configured yet.",
-      ];
-      await ctx.reply(lines.join("\n"));
-    } catch (error) {
-      console.error("Telegram /templates error:", error);
-      await ctx.reply("Unable to load the frame right now.");
+    if (ctx.chat) {
+      await sendHelpVideo(String(ctx.chat.id)).catch((error) => {
+        console.error("Telegram help video error:", error);
+      });
     }
+    await ctx.reply(HELP_TEXT);
   });
 
   bot.command("about", async (ctx) => {
     const settings = await getAppSettings();
     await ctx.reply(
-      `${settings.appName} — ${settings.appTaglineAmharic}\n\nYour original photograph is preserved faithfully at full resolution without AI alteration or cropping.`,
+      [
+        `${settings.appName} — ${settings.appTaglineAmharic}`,
+        "",
+        "Developer: Joseph Tadesse",
+        "Telegram: @josepht273",
+        "",
+        "Roles:",
+        "• Media Team Member",
+        "• Evangelism Team Member",
+        "• 4th year Software student",
+        "",
+        "Your original photograph is preserved faithfully at full resolution without AI alteration or cropping.",
+      ].join("\n"),
+      Markup.inlineKeyboard([
+        [Markup.button.url("Contact on Telegram", "https://t.me/josepht273")],
+      ]),
     );
   });
 
@@ -302,11 +312,24 @@ export function getTelegramBot(): Telegraf | null {
         composed.height,
       );
 
+      const shareKey = getPublicBaseUrl()
+        ? Markup.inlineKeyboard([
+            [
+              Markup.button.switchToChat(
+                "📤 Share to a group",
+                buildSharePayload(job.id),
+              ),
+            ],
+          ])
+        : undefined;
+
       const delivery = await sendGeneratedImageToTelegramUser({
         telegramUserId: String(params.from.id),
         buffer: composed.buffer,
         filename: `frames-${job.id}.png`,
-        caption: "Frames — Your Framed Photo (Lossless File)",
+        caption:
+          "Frames — Your Framed Photo (Lossless File)\n\n📤 Tap Share to send it to a group. To post it to your story, long-press the photo and choose Share to Story.",
+        replyMarkup: shareKey,
       });
 
       if (!delivery.ok) {
@@ -364,8 +387,50 @@ export function getTelegramBot(): Telegraf | null {
     }
   });
 
+  bot.on("inline_query", async (ctx) => {
+    const query = ctx.inlineQuery.query.trim();
+    const match = /^share:(\d+):([0-9a-f]+)$/.exec(query);
+    if (!match) {
+      await ctx.answerInlineQuery([], { cache_time: 0 });
+      return;
+    }
+    const jobId = Number(match[1]);
+    const token = match[2];
+    if (!verifyShareToken(jobId, token) || !getPublicBaseUrl()) {
+      await ctx.answerInlineQuery([], { cache_time: 0 });
+      return;
+    }
+    const job = await getGenerationJobById(jobId);
+    if (!job || job.status !== "COMPLETED" || !job.generatedImageKey) {
+      await ctx.answerInlineQuery([], { cache_time: 0 });
+      return;
+    }
+    const imageUrl = buildShareImageUrl(jobId, token);
+    await ctx.answerInlineQuery(
+      [
+        {
+          type: "photo",
+          id: `share-${jobId}`,
+          photo_url: imageUrl,
+          thumbnail_url: imageUrl,
+          photo_width: job.originalWidth,
+          photo_height: job.originalHeight,
+          title: "Framed photo",
+          description: "Send this framed photo to the chat you choose",
+          caption: "Framed by Frames",
+        },
+      ],
+      { cache_time: 0, is_personal: true },
+    );
+  });
+
   bot.action("show_help", async (ctx) => {
     await ctx.answerCbQuery();
+    if (ctx.chat) {
+      await sendHelpVideo(String(ctx.chat.id)).catch((error) => {
+        console.error("Telegram help video error:", error);
+      });
+    }
     await ctx.reply(HELP_TEXT);
   });
 
@@ -402,6 +467,44 @@ export function createTelegramWebhookMiddleware() {
 }
 
 /**
+ * Sends the short how-to video that shows users how to create the image.
+ * Uses a public URL when one is configured, otherwise uploads the local file.
+ */
+async function sendHelpVideo(telegramUserId: string): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return;
+
+  const baseUrl = getPublicBaseUrl();
+  const caption =
+    "▶️ How to create your framed photo:\n1. Send your photo here as a file.\n2. The bot adds the official frame.\n3. The bot sends the full-quality photo back.";
+
+  const form = new FormData();
+  form.append("chat_id", telegramUserId);
+  form.append("caption", caption);
+  form.append("supports_streaming", "true");
+
+  if (baseUrl) {
+    form.append("video", `${baseUrl}/help.mp4`);
+  } else {
+    const videoPath = path.resolve(process.cwd(), "public/help.mp4");
+    const data = await fs.readFile(videoPath);
+    form.append(
+      "video",
+      new Blob([new Uint8Array(data)], { type: "video/mp4" }),
+      "help.mp4",
+    );
+  }
+
+  const response = await fetch(
+    `https://api.telegram.org/bot${token}/sendVideo`,
+    { method: "POST", body: form, signal: AbortSignal.timeout(30_000) },
+  );
+  if (!response.ok) {
+    throw new Error(`Telegram sendVideo ${response.status}: ${await response.text()}`);
+  }
+}
+
+/**
  * Sends a generated photograph privately to the authenticated Telegram user
  * as a document (file) to preserve full lossless image quality without Telegram compression.
  */
@@ -410,6 +513,7 @@ export async function sendGeneratedImageToTelegramUser(params: {
   buffer: Buffer;
   filename: string;
   caption: string;
+  replyMarkup?: ReturnType<typeof Markup.inlineKeyboard>;
 }): Promise<{ ok: true; method: "document" } | { ok: false; error: string }> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) {
@@ -440,11 +544,14 @@ export async function sendGeneratedImageToTelegramUser(params: {
     form.append("chat_id", String(chatId));
     form.append("caption", params.caption);
     const mimeType = params.filename.endsWith(".jpg") ? "image/jpeg" : "image/png";
-    form.append(
+        form.append(
       "document",
       new Blob([new Uint8Array(params.buffer)], { type: mimeType }),
       params.filename,
     );
+    if (params.replyMarkup) {
+      form.append("reply_markup", JSON.stringify(params.replyMarkup));
+    }
 
     const response = await fetch(
       `https://api.telegram.org/bot${token}/sendDocument`,
