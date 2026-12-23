@@ -25,6 +25,10 @@ export type TextAlignment = 'left' | 'center' | 'right';
 
 export type OutputFormat = 'png' | 'jpeg';
 
+export type LayerFit = 'width';
+
+export type LayerAnchor = 'top' | 'center' | 'bottom';
+
 export type UserRole = 'USER' | 'ADMIN';
 
 export type JobStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
@@ -80,6 +84,8 @@ export interface CompositionLayer {
   visible: boolean;
   locked: boolean;
   zIndex: number;
+  fit?: LayerFit; // 'width': scale graphic to full canvas width (frame overlays)
+  anchor?: LayerAnchor; // vertical anchor for fitted graphics (default: center)
   textStyle?: TextStyleConfig;
   scrimStyle?: ScrimStyleConfig;
   decorativeStyle?: DecorativeStyleConfig;

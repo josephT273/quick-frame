@@ -547,7 +547,13 @@ export function PhotoCanvas({
                           left: `${layer.x}%`,
                           top: `${layer.y}%`,
                           width: `${layer.width}%`,
-                          transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)`,
+                          transform: `translate(-50%, ${
+                            layer.anchor === 'bottom'
+                              ? '-100%'
+                              : layer.anchor === 'top'
+                                ? '0%'
+                                : '-50%'
+                          }) rotate(${layer.rotation}deg)`,
                           opacity: layer.opacity,
                           zIndex: layer.zIndex,
                           cursor: layer.locked ? 'default' : 'move',

@@ -140,6 +140,7 @@ export async function ensureSeeded(): Promise<void> {
 								slug: tpl.slug,
 								description: tpl.description,
 								category: tpl.category,
+								previewImageKey: tpl.previewImageKey ?? null,
 								configuration: tpl.configuration,
 								version: 1,
 								isActive: true,
@@ -156,6 +157,44 @@ export async function ensureSeeded(): Promise<void> {
 								configuration: tpl.configuration,
 							});
 						}
+					}
+				}
+
+				// Keep the default group template aligned with the bundled graduation frame.
+				const groupSeed = DEFAULT_TEMPLATES.find((t) => t.category === "GROUP");
+				if (groupSeed) {
+					const [existingGroup] = await db
+						.select()
+						.from(templates)
+						.where(eq(templates.slug, groupSeed.slug))
+						.limit(1);
+					const existingLayers = Array.isArray(
+						(existingGroup?.configuration as TemplateConfiguration | undefined)?.layers,
+					)
+						? ((existingGroup?.configuration as TemplateConfiguration).layers ?? [])
+						: [];
+					const usesBundledFrame = existingLayers.some(
+						(layer) => layer.source === groupSeed.previewImageKey,
+					);
+					if (existingGroup && !usesBundledFrame) {
+						const nextVersion = existingGroup.version + 1;
+						await db
+							.update(templates)
+							.set({
+								name: groupSeed.name,
+								description: groupSeed.description,
+								previewImageKey: groupSeed.previewImageKey ?? null,
+								configuration: groupSeed.configuration,
+								version: nextVersion,
+								isActive: true,
+								updatedAt: new Date(),
+							})
+							.where(eq(templates.id, existingGroup.id));
+						await db.insert(templateVersions).values({
+							templateId: existingGroup.id,
+							version: nextVersion,
+							configuration: groupSeed.configuration,
+						});
 					}
 				}
 

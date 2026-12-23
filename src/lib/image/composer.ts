@@ -10,6 +10,38 @@ import type {
 } from '../../shared/types.ts';
 
 const FONT_DIR = path.resolve(process.cwd(), 'public', 'fonts');
+const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
+
+/**
+ * Loads a bundled overlay graphic (for example `/template.png`) from the
+ * public directory. Only paths inside `public/` are allowed.
+ */
+export async function loadPublicOverlaySource(
+  source: string
+): Promise<{ buffer: Buffer; mimeType: string } | null> {
+  if (!source.startsWith('/')) return null;
+  const cleanPath = source.split('?')[0].split('#')[0];
+  const fullPath = path.resolve(PUBLIC_DIR, `.${cleanPath}`);
+  if (fullPath !== PUBLIC_DIR && !fullPath.startsWith(PUBLIC_DIR + path.sep)) {
+    return null;
+  }
+  const ext = path.extname(fullPath).toLowerCase();
+  const mimeTypes: Record<string, string> = {
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+  };
+  const mimeType = mimeTypes[ext];
+  if (!mimeType) return null;
+  try {
+    const buffer = await fs.promises.readFile(fullPath);
+    return { buffer, mimeType };
+  } catch {
+    return null;
+  }
+}
 
 function getBundledFontFiles(): string[] {
   const candidates = [
@@ -494,10 +526,16 @@ export async function composePhoto(input: ComposePhotoInput): Promise<ComposePho
 
     if (layer.type === 'IMAGE_ASSET' || layer.type === 'SVG_GRAPHIC') {
       await flushVectorBatch();
-      const assetData = await input.resolveAssetBuffer(layer);
+      let assetData = await input.resolveAssetBuffer(layer);
+      if (!assetData && layer.source) {
+        assetData = await loadPublicOverlaySource(layer.source);
+      }
       if (!assetData) continue;
 
-      const targetWidthPx = Math.max(16, Math.round((layer.width / 100) * width));
+      const fullWidth = layer.fit === 'width' || layer.width >= 99;
+      const targetWidthPx = fullWidth
+        ? width
+        : Math.max(16, Math.round((layer.width / 100) * width));
       let overlayPng: Buffer;
 
       if (assetData.mimeType === 'image/svg+xml') {
@@ -522,8 +560,22 @@ export async function composePhoto(input: ComposePhotoInput): Promise<ComposePho
         overlayPng = await applyAlphaOpacity(overlayPng, layer.opacity);
       }
 
-      const cx = (layer.x / 100) * width;
-      const cy = (layer.y / 100) * height;
+      let cx = (layer.x / 100) * width;
+      let cy = (layer.y / 100) * height;
+      if (fullWidth && layer.anchor) {
+        // Keep full-width frame overlays (e.g. the graduation frame) aligned to a
+        // canvas edge instead of centering them, so their bottom band is never cropped.
+        const overlayMeta = await sharp(overlayPng).metadata();
+        const overlayHeight = overlayMeta.height ?? 0;
+        cx = width / 2;
+        if (layer.anchor === 'bottom') {
+          cy = height - overlayHeight / 2;
+        } else if (layer.anchor === 'top') {
+          cy = overlayHeight / 2;
+        } else {
+          cy = height / 2;
+        }
+      }
       const positioned = await prepareOverlayForCanvas(overlayPng, cx, cy, width, height);
       if (positioned) {
         compositeInputs.push(positioned);

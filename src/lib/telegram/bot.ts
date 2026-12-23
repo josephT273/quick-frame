@@ -28,6 +28,21 @@ let cachedBot: Telegraf | null = null;
 
 const MAX_BOT_UPLOAD_BYTES = 25 * 1024 * 1024;
 
+const HELP_TEXT = [
+  "How to Generate Your Framed Image",
+  "",
+  "1. Send any photo (or uncompressed image file) directly to this chat. JPEG, PNG, or WebP, up to 25 MB.",
+  "2. Tap Individual (እኔም እገኛለዉ) or Group (እኛም እንገኛለን).",
+  "3. The bot applies the official frame and sends the finished image back as a lossless file.",
+  "",
+  "For the best quality, send the photo as a file, not as a compressed photo.",
+  "",
+  "Commands:",
+  "/app — open the Photo Generator Mini App to edit frames yourself",
+  "/templates — list the available frames",
+  "/about — about Frames",
+].join("\n");
+
 function getMiniAppUrl(): string {
   return (
     process.env.TELEGRAM_MINI_APP_URL ||
@@ -107,17 +122,10 @@ export function getTelegramBot(): Telegraf | null {
 
   bot.command("help", async (ctx) => {
     await ctx.reply(
-      [
-        "How to Use Frames",
-        "",
-        "Quick Chat Flow:",
-        "1. Send any photo (or uncompressed image file) directly to this chat.",
-        "2. Choose Individual or Group.",
-        "3. Receive your framed photo back as a lossless file!",
-        "",
-        "Custom Studio Flow:",
-        '• Tap "Open Photo Generator" to customize frames, overlays, and layout.',
-      ].join("\n"),
+      HELP_TEXT,
+      Markup.inlineKeyboard([
+        [Markup.button.webApp("Open Photo Generator", getMiniAppUrl())],
+      ]),
     );
   });
 
@@ -471,7 +479,10 @@ export function getTelegramBot(): Telegraf | null {
   bot.action("show_help", async (ctx) => {
     await ctx.answerCbQuery();
     await ctx.reply(
-      "Send any photo directly in chat, choose Individual or Group, and receive your framed image as a lossless file — or open the Mini App for full customization.",
+      HELP_TEXT,
+      Markup.inlineKeyboard([
+        [Markup.button.webApp("Open Photo Generator", getMiniAppUrl())],
+      ]),
     );
   });
 

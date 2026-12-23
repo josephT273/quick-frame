@@ -81,6 +81,8 @@ export const compositionLayerSchema = z.object({
   visible: z.boolean(),
   locked: z.boolean(),
   zIndex: z.number().int().min(0).max(1000),
+  fit: z.enum(['width']).optional(),
+  anchor: z.enum(['top', 'center', 'bottom']).optional(),
   textStyle: textStyleSchema.optional(),
   scrimStyle: scrimStyleSchema.optional(),
   decorativeStyle: decorativeStyleSchema.optional(),
