@@ -43,7 +43,7 @@ const HELP_TEXT = [
   "2. The bot applies the official 15th Anniversary Graduation frame.",
   "3. The bot sends the finished image back to you as a lossless file.",
   "",
-  "You do not need to choose a frame or a category. Every photo gets the same official frame.",
+  "You do not need to choose a frame. Portrait photos get the individual frame. Landscape photos get the group frame.",
   "For the best quality, send the photo as a file, not as a compressed photo.",
   "",
   "Commands:",
@@ -70,6 +70,40 @@ async function downloadTelegramFile(
   }
   const arrayBuf = await response.arrayBuffer();
   return Buffer.from(arrayBuf);
+}
+
+const SINGLE_FRAME_SOURCE = "/template.png";
+const GROUP_FRAME_SOURCE = "/group_template.png";
+
+// A portrait photo is treated as an individual photo. A landscape or square
+// photo is treated as a group photo. The frame is applied without any button.
+function pickPhotoCategory(
+  width: number,
+  height: number,
+): "SINGLE" | "GROUP" {
+  return height > width ? "SINGLE" : "GROUP";
+}
+
+function buildFrameLayers(category: "SINGLE" | "GROUP"): CompositionLayer[] {
+  const isSingle = category === "SINGLE";
+  return [
+    {
+      id: "official-frame",
+      type: "IMAGE_ASSET",
+      name: isSingle ? "Individual Frame" : "Group Frame",
+      source: isSingle ? SINGLE_FRAME_SOURCE : GROUP_FRAME_SOURCE,
+      x: 50,
+      y: 100,
+      width: 100,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: true,
+      zIndex: 20,
+      fit: "width",
+      anchor: "bottom",
+    },
+  ];
 }
 
 function extFromMime(mime: string): string {
@@ -254,23 +288,26 @@ export function getTelegramBot(): Telegraf | null {
     const storageKey = generateStorageKey("uploads", extFromMime(detectedMime));
     await saveObject(storageKey, buffer);
 
+    const category = pickPhotoCategory(width, height);
+    const frameLayers = buildFrameLayers(category);
+
     const job = await createGenerationJobRecord({
       userId: authUser.id,
       sessionKey: null,
       templateId: null,
-      category: "GROUP",
+      category,
       originalImageKey: storageKey,
       originalWidth: width,
       originalHeight: height,
       outputFormat: "png",
-      layers: [],
+      layers: frameLayers,
       status: "PENDING",
     });
 
     await params.reply("⏳ Applying the official frame...");
 
     try {
-      const templates = await listTemplates({ category: "GROUP" });
+      const templates = await listTemplates({ category });
       const template = templates.find((t) => t.isDefault) || templates[0];
       if (!template) {
         throw new Error("No active frame template is available.");
@@ -279,8 +316,8 @@ export function getTelegramBot(): Telegraf | null {
       const claimed = await claimPendingGenerationJob(
         job.id,
         template.id,
-        "GROUP",
-        template.configuration.layers,
+        category,
+        frameLayers,
       );
       if (!claimed) {
         await params.reply("This photo is already being processed.");
@@ -289,7 +326,7 @@ export function getTelegramBot(): Telegraf | null {
 
       const composed = await composePhoto({
         originalPhotoBuffer: buffer,
-        layers: template.configuration.layers,
+        layers: frameLayers,
         outputFormat: "png",
         resolveAssetBuffer: async (layer: CompositionLayer) => {
           if (!layer.assetId) return null;
