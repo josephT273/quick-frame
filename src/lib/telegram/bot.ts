@@ -43,7 +43,7 @@ const HELP_TEXT = [
   "2. The bot applies the official 15th Anniversary Graduation frame.",
   "3. The bot sends the finished image back to you as a lossless file.",
   "",
-  "You do not need to choose a frame. Portrait photos get the individual frame. Landscape photos get the group frame.",
+  "After you send the photo, tap Individual photo or Group photo. The bot then applies the right frame.",
   "For the best quality, send the photo as a file, not as a compressed photo.",
   "",
   "Commands:",
@@ -136,7 +136,7 @@ export function getTelegramBot(): Telegraf | null {
       const settings = await getAppSettings();
 
       await ctx.reply(
-        `${settings.telegramWelcomeMessage}\n\n📸 Send a photo right here in chat. The bot adds the official frame and sends it back.`,
+        `${settings.telegramWelcomeMessage}\n\n📸 Send a photo right here in chat. Then tap Individual photo or Group photo. The bot adds the official frame and sends it back.`,
         Markup.inlineKeyboard([
           [Markup.button.callback("Help", "show_help")],
         ]),
@@ -288,26 +288,52 @@ export function getTelegramBot(): Telegraf | null {
     const storageKey = generateStorageKey("uploads", extFromMime(detectedMime));
     await saveObject(storageKey, buffer);
 
-    const category = pickPhotoCategory(width, height);
-    const frameLayers = buildFrameLayers(category);
-
     const job = await createGenerationJobRecord({
       userId: authUser.id,
       sessionKey: null,
       templateId: null,
-      category,
+      category: pickPhotoCategory(width, height),
       originalImageKey: storageKey,
       originalWidth: width,
       originalHeight: height,
       outputFormat: "png",
-      layers: frameLayers,
+      layers: [],
       status: "PENDING",
     });
 
+    await params.reply(
+      "Which frame do you want for this photo?",
+      Markup.inlineKeyboard([
+        [
+          Markup.button.callback(
+            "👤 Individual photo",
+            `frame:SINGLE:${job.id}`,
+          ),
+        ],
+        [Markup.button.callback("👥 Group photo", `frame:GROUP:${job.id}`)],
+      ]),
+    );
+  }
+
+  async function renderJobPhoto(params: {
+    jobId: number;
+    category: "SINGLE" | "GROUP";
+    dbUserId: number;
+    telegramUserId: string;
+    reply: (text: string) => Promise<unknown>;
+  }) {
+    const job = await getGenerationJobById(params.jobId);
+    if (!job) {
+      await params.reply("This photo is no longer available. Please send it again.");
+      return;
+    }
+
+    const frameLayers = buildFrameLayers(params.category);
     await params.reply("⏳ Applying the official frame...");
 
     try {
-      const templates = await listTemplates({ category });
+      const buffer = await readObject(job.originalImageKey);
+      const templates = await listTemplates({ category: params.category });
       const template = templates.find((t) => t.isDefault) || templates[0];
       if (!template) {
         throw new Error("No active frame template is available.");
@@ -316,7 +342,7 @@ export function getTelegramBot(): Telegraf | null {
       const claimed = await claimPendingGenerationJob(
         job.id,
         template.id,
-        category,
+        params.category,
         frameLayers,
       );
       if (!claimed) {
@@ -332,7 +358,7 @@ export function getTelegramBot(): Telegraf | null {
           if (!layer.assetId) return null;
           const asset = await getAssetById(layer.assetId);
           if (!asset || !asset.isActive) return null;
-          if (!asset.isPublic && asset.ownerUserId !== authUser.id) {
+          if (!asset.isPublic && asset.ownerUserId !== params.dbUserId) {
             return null;
           }
           const buf = await readObject(asset.storageKey);
@@ -361,7 +387,7 @@ export function getTelegramBot(): Telegraf | null {
         : undefined;
 
       const delivery = await sendGeneratedImageToTelegramUser({
-        telegramUserId: String(params.from.id),
+        telegramUserId: params.telegramUserId,
         buffer: composed.buffer,
         filename: `frames-${job.id}.png`,
         caption:
@@ -459,6 +485,35 @@ export function getTelegramBot(): Telegraf | null {
       ],
       { cache_time: 0, is_personal: true },
     );
+  });
+
+  bot.action(/^frame:(SINGLE|GROUP):(\d+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+    if (!ctx.from) return;
+    const category = ctx.match[1] === "SINGLE" ? "SINGLE" : "GROUP";
+    const jobId = Number(ctx.match[2]);
+    try {
+      const dbUser = await getUserByTelegramId(String(ctx.from.id));
+      const job = await getGenerationJobById(jobId);
+      if (!dbUser || !job || (job.userId !== null && job.userId !== dbUser.id)) {
+        await ctx.reply("This photo is no longer available. Please send it again.");
+        return;
+      }
+      if (job.status !== "PENDING") {
+        await ctx.reply("This photo is already being processed.");
+        return;
+      }
+      await renderJobPhoto({
+        jobId,
+        category,
+        dbUserId: dbUser.id,
+        telegramUserId: String(ctx.from.id),
+        reply: (text) => ctx.reply(text),
+      });
+    } catch (error) {
+      console.error("Telegram frame choice error:", error);
+      await ctx.reply("Could not apply the frame. Please send the photo again.");
+    }
   });
 
   bot.action("show_help", async (ctx) => {
