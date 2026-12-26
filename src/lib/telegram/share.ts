@@ -30,7 +30,11 @@ export function getPublicBaseUrl(): string {
     process.env.APP_URL?.trim() ||
     "";
   if (!raw || raw === "MY_APP_URL") return "";
-  return raw.replace(/\/+$/, "");
+  const base = raw.replace(/\/+$/, "");
+  // Telegram Mini App buttons need a public HTTPS URL. A relative or
+  // localhost URL makes Telegram reject the whole message keyboard.
+  if (!/^https:\/\//i.test(base)) return "";
+  return base;
 }
 
 export function buildSharePayload(jobId: number): string {

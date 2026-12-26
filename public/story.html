@@ -100,32 +100,31 @@
           'እግዚአብሔር ብቻዉን መራዉ\n' +
           'ከታህሳስ 23-25';
 
-        const canShareStory = Boolean(webApp && typeof webApp.shareToStory === 'function');
-
-        if (canShareStory) {
-          shareBtn.disabled = false;
-          shareBtn.addEventListener('click', function () {
+        shareBtn.disabled = false;
+        shareBtn.addEventListener('click', function () {
+          const canShareStory = Boolean(webApp && typeof webApp.shareToStory === 'function');
+          if (canShareStory) {
             try {
               webApp.shareToStory(photoUrl, { text: caption });
-              status.textContent = 'Check the story editor in Telegram.';
+              status.textContent = 'Story editor opened. Tap Your story to post it.';
+              return;
             } catch (error) {
-              status.textContent = 'Could not open the story editor. Long-press the photo in the chat instead.';
+              status.textContent = 'Could not open the story editor.';
             }
-          });
-        } else {
-          shareBtn.classList.add('hidden');
-          copyBtn.classList.remove('hidden');
+          }
           status.textContent =
-            'Open this page inside Telegram, then tap Share to Story. In the chat, you can also long-press the photo and choose Share to Story.';
-          copyBtn.addEventListener('click', async function () {
-            try {
-              await navigator.clipboard.writeText(photoUrl);
-              status.textContent = 'Link copied.';
-            } catch (error) {
-              status.textContent = photoUrl;
-            }
-          });
-        }
+            'This Telegram app does not support the story button. In the chat, long-press the photo and choose Share to Story.';
+        });
+
+        copyBtn.classList.remove('hidden');
+        copyBtn.addEventListener('click', async function () {
+          try {
+            await navigator.clipboard.writeText(photoUrl);
+            status.textContent = 'Link copied.';
+          } catch (error) {
+            status.textContent = photoUrl;
+          }
+        });
       })();
     </script>
   </body>

@@ -389,29 +389,23 @@ export function getTelegramBot(): Telegraf | null {
       );
 
       const baseUrl = getPublicBaseUrl();
-      const shareKey = baseUrl
-        ? Markup.inlineKeyboard([
-            [
-              Markup.button.switchToChat(
-                "📤 Share to a group",
-                buildSharePayload(job.id),
-              ),
-            ],
-            [
-              Markup.button.webApp(
-                "📖 Share to story",
-                buildStoryShareUrl(job.id, createShareToken(job.id)),
-              ),
-            ],
-          ])
-        : Markup.inlineKeyboard([
-            [
-              Markup.button.switchToChat(
-                "📤 Share to a group",
-                buildSharePayload(job.id),
-              ),
-            ],
-          ]);
+      const shareButtons: Array<Array<ReturnType<typeof Markup.button.switchToChat> | ReturnType<typeof Markup.button.webApp>>> = [
+        [
+          Markup.button.switchToChat(
+            "📤 Share to a group",
+            buildSharePayload(job.id),
+          ),
+        ],
+      ];
+      if (baseUrl) {
+        shareButtons.push([
+          Markup.button.webApp(
+            "📖 Share to story",
+            buildStoryShareUrl(job.id, createShareToken(job.id)),
+          ),
+        ]);
+      }
+      const shareKey = Markup.inlineKeyboard(shareButtons);
 
       const delivery = await sendGeneratedImageToTelegramUser({
         telegramUserId: params.telegramUserId,
