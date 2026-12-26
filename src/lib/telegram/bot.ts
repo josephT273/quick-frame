@@ -75,6 +75,8 @@ async function downloadTelegramFile(
   return Buffer.from(arrayBuf);
 }
 
+const BOT_USERNAME = "@wkuevasue_bot";
+
 const PHOTO_CAPTION = [
   "እግዚአብሔር ብቻውን መራው፤  ከእርሱም ጋር ሌላ አምላክ አልነበረም።",
   "— ኦሪት ዘዳግም 32:12",
@@ -83,6 +85,8 @@ const PHOTO_CAPTION = [
   "",
   "እግዚአብሔር ብቻዉን መራዉ",
   "ከታህሳስ 23-25",
+  "",
+  BOT_USERNAME,
 ].join("\n");
 
 const SINGLE_FRAME_SOURCE = "/template.png";
@@ -175,6 +179,7 @@ export function getTelegramBot(): Telegraf | null {
       [
         `${settings.appName} — ${settings.appTaglineAmharic}`,
         "",
+        `Bot: ${BOT_USERNAME}`,
         "Developer: Joseph Tadesse",
         "Telegram: @josepht273",
         "",
@@ -186,6 +191,7 @@ export function getTelegramBot(): Telegraf | null {
         "Your original photograph is preserved faithfully at full resolution without AI alteration or cropping.",
       ].join("\n"),
       Markup.inlineKeyboard([
+        [Markup.button.url("Open the bot", "https://t.me/wkuevasue_bot")],
         [Markup.button.url("Contact on Telegram", "https://t.me/josepht273")],
       ]),
     );
@@ -500,7 +506,17 @@ export function getTelegramBot(): Telegraf | null {
           photo_height: job.originalHeight,
           title: "Framed photo",
           description: "Send this framed photo to the chat you choose",
-          caption: "Framed by Frames",
+          caption: PHOTO_CAPTION,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: `Open ${BOT_USERNAME}`,
+                  url: "https://t.me/wkuevasue_bot",
+                },
+              ],
+            ],
+          },
         },
       ],
       { cache_time: 0, is_personal: true },
