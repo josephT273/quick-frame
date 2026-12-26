@@ -665,7 +665,7 @@ export async function sendGeneratedImageToTelegramUser(params: {
     console.error("Telegram photo preparation error:", error);
   }
 
-  try {
+  const sendPhoto = async (withMarkup: boolean): Promise<void> => {
     const form = new FormData();
     form.append("chat_id", String(chatId));
     form.append("caption", params.caption);
@@ -674,8 +674,11 @@ export async function sendGeneratedImageToTelegramUser(params: {
       new Blob([new Uint8Array(uploadBuffer)], { type: mimeType }),
       uploadName,
     );
-    if (params.replyMarkup) {
-      form.append("reply_markup", JSON.stringify(params.replyMarkup));
+    if (withMarkup && params.replyMarkup) {
+      // Markup.inlineKeyboard() returns { reply_markup: { inline_keyboard } },
+      // so send only the inner object to Telegram.
+      const markup = params.replyMarkup.reply_markup ?? params.replyMarkup;
+      form.append("reply_markup", JSON.stringify(markup));
     }
 
     const response = await fetch(
@@ -691,7 +694,19 @@ export async function sendGeneratedImageToTelegramUser(params: {
       const text = await response.text();
       throw new Error(`Telegram API ${response.status}: ${text}`);
     }
+  };
 
+  try {
+    try {
+      await sendPhoto(true);
+    } catch (error) {
+      if (!params.replyMarkup) throw error;
+      console.error(
+        "Telegram sendPhoto with buttons failed, retrying without buttons:",
+        error instanceof Error ? error.message : error,
+      );
+      await sendPhoto(false);
+    }
     return { ok: true, method: "photo" };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);

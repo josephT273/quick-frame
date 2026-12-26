@@ -85,6 +85,9 @@
         const photoUrl =
           window.location.origin +
           '/api/share/' + encodeURIComponent(job) + '/' + encodeURIComponent(token) + '?preview=1';
+        photo.addEventListener('error', function () {
+          status.textContent = 'The photo link failed. Please send the photo to the bot again.';
+        });
         photo.src = photoUrl;
 
         const webApp = window.Telegram && window.Telegram.WebApp;
@@ -99,6 +102,16 @@
           '15ኛ ዓመት Anniversary\n\n' +
           'እግዚአብሔር ብቻዉን መራዉ\n' +
           'ከታህሳስ 23-25';
+
+        fetch(photoUrl, { method: 'GET', cache: 'no-store' })
+          .then(function (response) {
+            if (!response.ok) {
+              status.textContent = 'Photo link error: HTTP ' + response.status + '.';
+            }
+          })
+          .catch(function () {
+            status.textContent = 'Photo link error: no connection.';
+          });
 
         shareBtn.disabled = false;
         shareBtn.addEventListener('click', function () {
