@@ -28,6 +28,8 @@ import {
 import {
   buildShareImageUrl,
   buildSharePayload,
+  buildStoryShareUrl,
+  createShareToken,
   getPublicBaseUrl,
   verifyShareToken,
 } from "./share.js";
@@ -41,7 +43,8 @@ const HELP_TEXT = [
   "",
   "1. Send any photo (or uncompressed image file) directly to this chat. JPEG, PNG, or WebP, up to 25 MB.",
   "2. The bot applies the official 15th Anniversary Graduation frame.",
-  "3. The bot sends the finished image back to you as a lossless file.",
+  "3. The bot sends the finished image back as a photo with the caption.",
+  "4. Tap Share to a group or Share to story to post it.",
   "",
   "After you send the photo, tap Individual photo or Group photo. The bot then applies the right frame.",
   "For the best quality, send the photo as a file, not as a compressed photo.",
@@ -71,6 +74,16 @@ async function downloadTelegramFile(
   const arrayBuf = await response.arrayBuffer();
   return Buffer.from(arrayBuf);
 }
+
+const PHOTO_CAPTION = [
+  "እግዚአብሔር ብቻውን መራው፤  ከእርሱም ጋር ሌላ አምላክ አልነበረም።",
+  "— ኦሪት ዘዳግም 32:12",
+  "",
+  "15ኛ ዓመት Anniversary",
+  "",
+  "እግዚአብሔር ብቻዉን መራዉ",
+  "ከታህሳስ 23-25",
+].join("\n");
 
 const SINGLE_FRAME_SOURCE = "/template.png";
 const GROUP_FRAME_SOURCE = "/group_template.png";
@@ -375,7 +388,8 @@ export function getTelegramBot(): Telegraf | null {
         composed.height,
       );
 
-      const shareKey = getPublicBaseUrl()
+      const baseUrl = getPublicBaseUrl();
+      const shareKey = baseUrl
         ? Markup.inlineKeyboard([
             [
               Markup.button.switchToChat(
@@ -383,22 +397,34 @@ export function getTelegramBot(): Telegraf | null {
                 buildSharePayload(job.id),
               ),
             ],
+            [
+              Markup.button.webApp(
+                "📖 Share to story",
+                buildStoryShareUrl(job.id, createShareToken(job.id)),
+              ),
+            ],
           ])
-        : undefined;
+        : Markup.inlineKeyboard([
+            [
+              Markup.button.switchToChat(
+                "📤 Share to a group",
+                buildSharePayload(job.id),
+              ),
+            ],
+          ]);
 
       const delivery = await sendGeneratedImageToTelegramUser({
         telegramUserId: params.telegramUserId,
         buffer: composed.buffer,
         filename: `frames-${job.id}.png`,
-        caption:
-          "Frames — Your Framed Photo (Lossless File)\n\n📤 Tap Share to send it to a group. To post it to your story, long-press the photo and choose Share to Story.",
+        caption: PHOTO_CAPTION,
         replyMarkup: shareKey,
       });
 
       if (!delivery.ok) {
         await params.reply(delivery.error);
       } else {
-        await params.reply("✅ Frame applied and sent as a lossless file.");
+        await params.reply("✅ Frame applied and sent as a photo.");
       }
     } catch (error) {
       const errMsg =
@@ -598,7 +624,7 @@ async function sendHelpVideo(telegramUserId: string): Promise<void> {
 
 /**
  * Sends a generated photograph privately to the authenticated Telegram user
- * as a document (file) to preserve full lossless image quality without Telegram compression.
+ * as a chat photo with a caption, so it is easy to share to chats and stories.
  */
 export async function sendGeneratedImageToTelegramUser(params: {
   telegramUserId: string;
@@ -606,7 +632,7 @@ export async function sendGeneratedImageToTelegramUser(params: {
   filename: string;
   caption: string;
   replyMarkup?: ReturnType<typeof Markup.inlineKeyboard>;
-}): Promise<{ ok: true; method: "document" } | { ok: false; error: string }> {
+}): Promise<{ ok: true; method: "photo" } | { ok: false; error: string }> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) {
     return {
@@ -621,32 +647,45 @@ export async function sendGeneratedImageToTelegramUser(params: {
     return { ok: false, error: "Invalid Telegram user chat identifier." };
   }
 
-  const MAX_TELEGRAM_DOC_BYTES = 48 * 1024 * 1024;
+  // Telegram photo limits: 10 MB, and width + height at most 10000 pixels.
+  const MAX_TELEGRAM_PHOTO_BYTES = 9 * 1024 * 1024;
+  const MAX_PHOTO_SIDE_SUM = 10000;
 
-  if (params.buffer.length > MAX_TELEGRAM_DOC_BYTES) {
-    return {
-      ok: false,
-      error:
-        "Generated image exceeds Telegram 50MB upload limit. Please use direct Download.",
-    };
+  let uploadBuffer = params.buffer;
+  let uploadName = params.filename;
+  let mimeType = "image/png";
+
+  try {
+    const meta = await sharp(params.buffer).metadata();
+    const sideSum = (meta.width ?? 0) + (meta.height ?? 0);
+    if (params.buffer.length > MAX_TELEGRAM_PHOTO_BYTES || sideSum > MAX_PHOTO_SIDE_SUM) {
+      uploadBuffer = await sharp(params.buffer)
+        .rotate()
+        .resize({ width: 2560, height: 2560, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+      uploadName = params.filename.replace(/\.png$/i, ".jpg");
+      mimeType = "image/jpeg";
+    }
+  } catch (error) {
+    console.error("Telegram photo preparation error:", error);
   }
 
   try {
     const form = new FormData();
     form.append("chat_id", String(chatId));
     form.append("caption", params.caption);
-    const mimeType = params.filename.endsWith(".jpg") ? "image/jpeg" : "image/png";
-        form.append(
-      "document",
-      new Blob([new Uint8Array(params.buffer)], { type: mimeType }),
-      params.filename,
+    form.append(
+      "photo",
+      new Blob([new Uint8Array(uploadBuffer)], { type: mimeType }),
+      uploadName,
     );
     if (params.replyMarkup) {
       form.append("reply_markup", JSON.stringify(params.replyMarkup));
     }
 
     const response = await fetch(
-      `https://api.telegram.org/bot${token}/sendDocument`,
+      `https://api.telegram.org/bot${token}/sendPhoto`,
       {
         method: "POST",
         body: form,
@@ -659,7 +698,7 @@ export async function sendGeneratedImageToTelegramUser(params: {
       throw new Error(`Telegram API ${response.status}: ${text}`);
     }
 
-    return { ok: true, method: "document" };
+    return { ok: true, method: "photo" };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     console.error("Telegram delivery error:", detail, error);

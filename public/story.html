@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="am">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Share to Telegram Story</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+      :root {
+        color-scheme: dark;
+        --green: #0e5a3f;
+        --green-light: #1f7a57;
+        --gold: #d6ae55;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 16px;
+        padding: 20px 16px 32px;
+        background: #0b1f19;
+        color: #f6f4ec;
+        font-family: system-ui, -apple-system, "Noto Sans Ethiopic", sans-serif;
+        text-align: center;
+      }
+      h1 { font-size: 1.05rem; margin: 4px 0 0; }
+      p { margin: 0; font-size: 0.9rem; opacity: 0.85; line-height: 1.45; }
+      img {
+        width: 100%;
+        max-width: 360px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #123;
+      }
+      button {
+        width: 100%;
+        max-width: 360px;
+        border: 0;
+        border-radius: 12px;
+        padding: 14px 16px;
+        font-size: 1rem;
+        font-weight: 700;
+        color: #08221a;
+        background: var(--gold);
+      }
+      button:disabled { opacity: 0.5; }
+      .secondary { background: var(--green-light); color: #f6f4ec; }
+      .hidden { display: none; }
+      .status { min-height: 1.2em; font-size: 0.85rem; color: var(--gold); }
+    </style>
+  </head>
+  <body>
+    <h1>Share this photo to your Telegram story</h1>
+    <p>
+      Tap the button below. Telegram opens the story editor with your framed
+      photo. Then tap <strong>Your story</strong> in Telegram.
+    </p>
+    <img id="photo" alt="Framed photo" />
+    <button id="share" disabled>📖 Share to Story</button>
+    <button id="copy" class="secondary hidden">Copy photo link</button>
+    <p class="status" id="status"></p>
+    <p class="hint" id="hint">
+      If the story button does not work, long-press the photo in the chat and
+      choose <strong>Share to Story</strong>.
+    </p>
+
+    <script>
+      (function () {
+        const params = new URLSearchParams(window.location.search);
+        const job = params.get('job') || '';
+        const token = params.get('token') || '';
+        const photo = document.getElementById('photo');
+        const shareBtn = document.getElementById('share');
+        const copyBtn = document.getElementById('copy');
+        const status = document.getElementById('status');
+
+        if (!job || !token) {
+          status.textContent = 'This link is not valid. Please send your photo to the bot again.';
+          return;
+        }
+
+        const photoUrl =
+          window.location.origin +
+          '/api/share/' + encodeURIComponent(job) + '/' + encodeURIComponent(token) + '?preview=1';
+        photo.src = photoUrl;
+
+        const webApp = window.Telegram && window.Telegram.WebApp;
+        if (webApp) {
+          webApp.ready();
+          webApp.expand();
+        }
+
+        const caption =
+          'እግዚአብሔር ብቻውን መራው፤  ከእርሱም ጋር ሌላ አምላክ አልነበረም።\n' +
+          '— ኦሪት ዘዳግም 32:12\n\n' +
+          '15ኛ ዓመት Anniversary\n\n' +
+          'እግዚአብሔር ብቻዉን መራዉ\n' +
+          'ከታህሳስ 23-25';
+
+        const canShareStory = Boolean(webApp && typeof webApp.shareToStory === 'function');
+
+        if (canShareStory) {
+          shareBtn.disabled = false;
+          shareBtn.addEventListener('click', function () {
+            try {
+              webApp.shareToStory(photoUrl, { text: caption });
+              status.textContent = 'Check the story editor in Telegram.';
+            } catch (error) {
+              status.textContent = 'Could not open the story editor. Long-press the photo in the chat instead.';
+            }
+          });
+        } else {
+          shareBtn.classList.add('hidden');
+          copyBtn.classList.remove('hidden');
+          status.textContent =
+            'Open this page inside Telegram, then tap Share to Story. In the chat, you can also long-press the photo and choose Share to Story.';
+          copyBtn.addEventListener('click', async function () {
+            try {
+              await navigator.clipboard.writeText(photoUrl);
+              status.textContent = 'Link copied.';
+            } catch (error) {
+              status.textContent = photoUrl;
+            }
+          });
+        }
+      })();
+    </script>
+  </body>
+</html>

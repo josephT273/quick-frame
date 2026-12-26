@@ -40,3 +40,7 @@ export function buildSharePayload(jobId: number): string {
 export function buildShareImageUrl(jobId: number, token: string): string {
   return `${getPublicBaseUrl()}/api/share/${jobId}/${token}?preview=1`;
 }
+
+export function buildStoryShareUrl(jobId: number, token: string): string {
+  return `${getPublicBaseUrl()}/story.html?job=${jobId}&token=${token}`;
+}
