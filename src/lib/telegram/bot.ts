@@ -230,7 +230,7 @@ export function getTelegramBot(): Telegraf | null {
     setState(ctx.chat.id, { mode: 'awaitTemplateUpload' });
     const activeKey = await getActiveTemplateKey();
     await ctx.reply(
-      `Template management.\nActive template key: ${activeKey ?? 'none'}\nSend a PNG image to upload a new template, or use buttons.`,
+      `Template management.\nActive template key: ${activeKey ?? 'none'}\nSend a PNG image as a file (not as a photo) to upload a new template, or use buttons.`,
       Markup.inlineKeyboard([
         [Markup.button.callback('List templates', 'tpl:list')],
         [Markup.button.callback('Deactivate template', 'tpl:deactivate')],
@@ -373,7 +373,7 @@ export function getTelegramBot(): Telegraf | null {
     const buffer = await downloadTelegramFile(botToken, tgFile.file_path);
     const detectedMime = detectImageMimeFromBytes(buffer);
     if (detectedMime !== 'image/png') {
-      await ctx.reply('Template must be a PNG image.');
+      await ctx.reply('Template must be a PNG image. Send it as a file, not as a photo, so Telegram does not convert it.');
       return;
     }
     const storageKey = generateStorageKey('assets', 'png');
