@@ -29,6 +29,7 @@ import {
   upsertTelegramUser,
 } from "./src/db/repository.js";
 import { verifyTelegramInitData } from "./src/lib/auth/telegram.js";
+import { registerAdminPanel } from "./src/admin/panel.js";
 import { validateEnv } from "./src/lib/env.js";
 import { composePhoto } from "./src/lib/image/composer.js";
 import { convertFrameImageForOverlay } from "./src/lib/image/frame-converter.js";
@@ -1444,6 +1445,8 @@ export async function createApiApp(): Promise<express.Express> {
 			next();
 		},
 	);
+
+	registerAdminPanel(app);
 
 	return app;
 }
