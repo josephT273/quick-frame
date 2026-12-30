@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { createServer as createHttpServer } from "node:http";
 import express from "express";
+import path from "node:path";
 import multer from "multer";
 import sharp, { type Metadata, type OutputInfo } from "sharp";
 import {
@@ -162,6 +163,9 @@ async function ensureTelegramWebhook(): Promise<void> {
 export async function createApiApp(): Promise<express.Express> {
 	const app = express();
 	app.set("trust proxy", 1);
+
+// Serve the Vite-built frontend (React admin dashboard + status page).
+app.use(express.static(path.resolve(process.cwd(), 'dist')));
 
 	// Auto-configure Telegram webhook once per instance when APP_URL is a public HTTPS URL.
 	if (!webhookEnsurePromise) {
