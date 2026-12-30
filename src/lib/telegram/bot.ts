@@ -907,15 +907,7 @@ export function getTelegramBot(): Telegraf | null {
 export function createTelegramWebhookMiddleware() {
   const bot = getTelegramBot();
   if (!bot) return null;
-  const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
   return async (req: Request, res: Response) => {
-    if (expectedSecret) {
-      const received = req.header('x-telegram-bot-api-secret-token');
-      if (received !== expectedSecret) {
-        res.status(401).json({ error: 'Invalid Telegram webhook secret.' });
-        return;
-      }
-    }
     try {
       await bot.handleUpdate(req.body);
       if (!res.headersSent) {

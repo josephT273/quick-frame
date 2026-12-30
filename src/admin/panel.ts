@@ -433,9 +433,7 @@ export function registerAdminPanel(app: Express): void {
       ? base
       : `${base}/api/telegram/webhook`;
     bot.telegram
-      .setWebhook(webhookUrl, {
-        secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined,
-      })
+      .setWebhook(webhookUrl)
       .then(() => bot.telegram.getWebhookInfo())
       .then((info) =>
         res.json({

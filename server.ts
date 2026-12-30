@@ -139,27 +139,6 @@ function canAccessGenerationJob(
 	return false;
 }
 
-let webhookEnsurePromise: Promise<void> | null = null;
-
-async function ensureTelegramWebhook(): Promise<void> {
-	const bot = getTelegramBot();
-	if (!bot) return;
-	const appUrl = process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL' ? process.env.APP_URL.trim() : '';
-	if (!appUrl.startsWith('https://')) return;
-	const base = appUrl.replace(/\/+$/, '');
-	const webhookUrl = base.endsWith('/api/telegram/webhook') ? base : `${base}/api/telegram/webhook`;
-	try {
-		const info = await bot.telegram.getWebhookInfo();
-		if (info.url === webhookUrl) return;
-		await bot.telegram.setWebhook(webhookUrl, {
-			secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined,
-		});
-		console.log('Telegram webhook auto-configured:', webhookUrl);
-	} catch (error) {
-		console.error('Auto webhook setup failed:', error);
-	}
-}
-
 export async function createApiApp(): Promise<express.Express> {
 	const app = express();
 	app.set("trust proxy", 1);
@@ -167,11 +146,6 @@ export async function createApiApp(): Promise<express.Express> {
 // Serve the Vite-built frontend (React admin dashboard + status page).
 app.use(express.static(path.resolve(process.cwd(), 'dist')));
 
-	// Auto-configure Telegram webhook once per instance when APP_URL is a public HTTPS URL.
-	if (!webhookEnsurePromise) {
-		webhookEnsurePromise = ensureTelegramWebhook();
-	}
-	void webhookEnsurePromise;
 
 	// Telegram webhook route (before global body parsers interfere or with JSON)
 	app.use(
@@ -1402,9 +1376,7 @@ app.use(express.static(path.resolve(process.cwd(), 'dist')));
 				? base
 				: `${base}/api/telegram/webhook`;
 
-			await bot.telegram.setWebhook(webhookUrl, {
-				secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined,
-			});
+			await bot.telegram.setWebhook(webhookUrl);
 			const info = await bot.telegram.getWebhookInfo();
 
 			res.json({
