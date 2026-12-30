@@ -516,12 +516,12 @@ export function getTelegramBot(): Telegraf | null {
     const destinations = await listPublishingDestinations();
     if (destinations.length > 0) {
       const buttons = destinations.map((d) => [
-        Markup.button.callback(d.name, `pub:${d.id}:${sessionId}`),
+        Markup.button.callback(`Share to ${d.name}`, `pub:${d.id}:${sessionId}`),
       ]);
-      await ctx.reply(
-        'Choose where to publish.',
-        Markup.inlineKeyboard(buttons),
-      );
+    await ctx.reply(
+      'Share the results:',
+      Markup.inlineKeyboard(buttons),
+    );
     } else {
       await ctx.reply('No publishing destinations configured. Use /destinations to add one.');
     }
@@ -666,7 +666,7 @@ export function getTelegramBot(): Telegraf | null {
         destinationId: destId,
         completedAt: new Date(),
       });
-      await ctx.reply(`Published successfully to ${dest.name}.`);
+      await ctx.reply(`Shared successfully to ${dest.name}.`);
     } else {
       await ctx.reply(`Publishing failed for ${dest.name}. Check bot permissions.`);
     }

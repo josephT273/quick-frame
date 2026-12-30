@@ -790,10 +790,7 @@ export async function createApiApp(): Promise<express.Express> {
 						telegramUserId: req.authUser.telegramUserId,
 						buffer: composed.buffer,
 						filename: `frames-${job.id}.${ext}`,
-						caption:
-							data.category === "GROUP"
-								? "Group Frame — Frames"
-								: "Individual Frame — Frames",
+						caption: "Frames",
 					});
 					telegramSent = delivery.ok;
 					if (!delivery.ok) {
@@ -969,10 +966,7 @@ export async function createApiApp(): Promise<express.Express> {
 					telegramUserId: req.authUser.telegramUserId,
 					buffer: buf,
 					filename: `frames-${job.id}.${ext}`,
-					caption:
-						job.category === "GROUP"
-							? "Group Frame — Frames"
-							: "Individual Frame — Frames",
+					caption: "Frames",
 				});
 
 				if (!delivery.ok) {
