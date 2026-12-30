@@ -1,6 +1,5 @@
 import "dotenv/config";
 import { createServer as createHttpServer } from "node:http";
-import path from "node:path";
 import express from "express";
 import multer from "multer";
 import sharp, { type Metadata, type OutputInfo } from "sharp";
