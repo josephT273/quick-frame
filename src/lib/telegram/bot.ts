@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import type { Request, Response } from 'express';
 import sharp from 'sharp';
@@ -146,7 +147,7 @@ export function getTelegramBot(): Telegraf | null {
         settings.telegramWelcomeMessage ||
         'Welcome to Frames. Send photographs to compose and publish framed albums.';
       await ctx.reply(
-        `${welcome}\n\nCommands:\n/new — start a publishing session\n/finish — finish uploading and process\n/cancel — cancel current session\n/template — manage templates (admin)\n/destinations — manage publishing destinations (admin)\n/history — view recent sessions\n/help — show help`,
+        `${welcome}\n\nJust send or forward a photo and I will frame it instantly.\n\nCommands:\n/template — upload a PNG template (admin)\n/destinations — manage sharing destinations (admin)\n/history — view recent sessions\n/help — show help`,
       );
     } catch (error) {
       console.error('Telegram /start handler error:', error);
@@ -157,14 +158,13 @@ export function getTelegramBot(): Telegraf | null {
   bot.command('help', async (ctx) => {
     await ctx.reply(
       [
-        'Frames — bulk photo composition bot',
+        'Frames — photo framing bot',
         '',
-        '1. /new to start a session.',
-        '2. Send photographs (individually or as albums).',
-        '3. /finish to process them with the active template.',
-        '4. Choose a destination to publish the result albums.',
+        'Send or forward any photo and Frames applies the active template instantly.',
+        'Use /template to upload a PNG template (admin).',
+        'Use /destinations to add Telegram channels/groups for sharing (admin).',
         '',
-        'Commands: /new /finish /cancel /template /destinations /history /admin /help',
+        'Commands: /template /destinations /history /admin /help',
       ].join('\n'),
     );
   });
@@ -288,7 +288,7 @@ export function getTelegramBot(): Telegraf | null {
   });
 
   // Handle incoming images.
-  async function handleIncomingImage(ctx: any, fileId: string, fileSize?: number, fileUniqueId?: string) {
+  async function handleIncomingImage(ctx: any, fileId: string, fileSize?: number, fileUniqueId?: string, mediaGroupId?: string) {
     if (!ctx.from || !ctx.chat) return;
     const tgId = String(ctx.from.id);
     if (!(await isAdminTelegram(tgId))) {
@@ -301,6 +301,12 @@ export function getTelegramBot(): Telegraf | null {
     // Template upload mode.
     if (state.mode === 'awaitTemplateUpload') {
       await handleTemplateUpload(ctx, fileId, fileSize);
+      return;
+    }
+
+    // Grouped album buffering: apply template to all photos together, then send as a group.
+    if (mediaGroupId) {
+      bufferMediaGroup(ctx.chat.id, mediaGroupId, fileId, fileSize, fileUniqueId);
       return;
     }
 
@@ -344,8 +350,14 @@ export function getTelegramBot(): Telegraf | null {
       return;
     }
 
-    // Default: not in session.
-    await ctx.reply('Use /new to start a publishing session first.');
+    // Default: apply the active template instantly to a single forwarded/uploaded image.
+    const activeKey = await getActiveTemplateKey();
+    if (!activeKey) {
+      await ctx.reply('No active template. Upload one with /template first.');
+      return;
+    }
+    await handleSingleImage(ctx, fileId, fileSize, fileUniqueId);
+    return;
   }
 
   async function handleTemplateUpload(ctx: any, fileId: string, fileSize?: number) {
@@ -398,7 +410,66 @@ export function getTelegramBot(): Telegraf | null {
     } as any);
 
     clearState(ctx.chat!.id);
-    await ctx.reply(`Template uploaded and set as active (id ${tpl.id}).`);
+    await ctx.reply(`Template uploaded and set as active (id ${tpl.id}).\nSend or forward any photo and I will frame it instantly.`);
+  }
+
+  async function handleSingleImage(ctx: any, fileId: string, fileSize?: number, fileUniqueId?: string) {
+    if (fileSize && fileSize > MAX_BOT_UPLOAD_BYTES) {
+      await ctx.reply('Image too large (max 25 MB).');
+      return;
+    }
+    const tgFile = await bot.telegram.getFile(fileId);
+    if (!tgFile.file_path) {
+      await ctx.reply('Could not access image. Try again.');
+      return;
+    }
+    const buffer = await downloadTelegramFile(botToken, tgFile.file_path);
+    const detectedMime = detectImageMimeFromBytes(buffer);
+    if (!detectedMime || !['image/jpeg', 'image/png', 'image/webp'].includes(detectedMime)) {
+      await ctx.reply('Unsupported format. Send JPEG, PNG, or WebP.');
+      return;
+    }
+    const activeKey = await getActiveTemplateKey();
+    if (!activeKey) {
+      await ctx.reply('No active template. Upload one with /template first.');
+      return;
+    }
+    const templateBuffer = await readObject(activeKey);
+    const templateLayer: CompositionLayer = {
+      id: 'template-overlay',
+      type: 'IMAGE_ASSET',
+      name: 'Template',
+      x: 50,
+      y: 50,
+      width: 100,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: true,
+      zIndex: 10,
+      fit: 'width',
+      anchor: 'center',
+    };
+    try {
+      const composed = await composePhoto({
+        originalPhotoBuffer: buffer,
+        layers: [templateLayer],
+        outputFormat: 'png',
+        resolveAssetBuffer: async () => ({ buffer: templateBuffer, mimeType: 'image/png' }),
+      });
+      const outKey = generateStorageKey('generated', 'png');
+      await saveObject(outKey, composed.buffer);
+      const destinations = await (await import('../../db/publishing.js')).listPublishingDestinations(true);
+      const buttons = destinations.map((d) => [
+        Markup.button.callback(`Share to ${d.name}`, `share:${d.id}:${outKey}`),
+      ]);
+      const replyOpts: any = { caption: 'Framed by Frames' };
+      if (buttons.length > 0) replyOpts.reply_markup = Markup.inlineKeyboard(buttons).reply_markup;
+      await ctx.replyWithPhoto(Input.fromBuffer(composed.buffer, 'framed.png'), replyOpts);
+    } catch (error) {
+      console.error('Single image framing error:', error);
+      await ctx.reply('Failed to apply template. Please try again.');
+    }
   }
 
   async function processSession(ctx: any, sessionId: number) {
@@ -548,7 +619,7 @@ export function getTelegramBot(): Telegraf | null {
       const photos = ctx.message.photo;
       const largest = photos[photos.length - 1];
       if (!largest) return;
-      await handleIncomingImage(ctx, largest.file_id, largest.file_size, largest.file_unique_id);
+      await handleIncomingImage(ctx, largest.file_id, largest.file_size, largest.file_unique_id, ctx.message.media_group_id);
     } catch (error) {
       console.error('Telegram photo upload error:', error);
       await ctx.reply('Failed to process your photo. Please try again.');
@@ -564,6 +635,7 @@ export function getTelegramBot(): Telegraf | null {
         ctx.message.document.file_id,
         ctx.message.document.file_size,
         ctx.message.document.file_unique_id,
+        ctx.message.media_group_id,
       );
     } catch (error) {
       console.error('Telegram document image upload error:', error);
@@ -669,6 +741,162 @@ export function getTelegramBot(): Telegraf | null {
       await ctx.reply(`Shared successfully to ${dest.name}.`);
     } else {
       await ctx.reply(`Publishing failed for ${dest.name}. Check bot permissions.`);
+    }
+  });
+
+
+  const mediaGroupBuffers = new Map<string, { chatId: number; photos: Array<{ fileId: string; fileSize?: number; fileUniqueId?: string }>; timer: NodeJS.Timeout }>();
+  const sharedAlbums = new Map<string, string[]>();
+
+  function bufferMediaGroup(chatId: number, mediaGroupId: string, fileId: string, fileSize?: number, fileUniqueId?: string) {
+    const key = `${chatId}:${mediaGroupId}`;
+    const existing = mediaGroupBuffers.get(key);
+    if (existing) {
+      clearTimeout(existing.timer);
+      existing.photos.push({ fileId, fileSize, fileUniqueId });
+      existing.timer = setTimeout(() => {
+        const buf = mediaGroupBuffers.get(key);
+        mediaGroupBuffers.delete(key);
+        if (buf) void processMediaGroup(buf.chatId, buf.photos);
+      }, 2000);
+      mediaGroupBuffers.set(key, existing);
+    } else {
+      const entry = {
+        chatId,
+        photos: [{ fileId, fileSize, fileUniqueId }],
+        timer: setTimeout(() => {
+          const buf = mediaGroupBuffers.get(key);
+          mediaGroupBuffers.delete(key);
+          if (buf) void processMediaGroup(buf.chatId, buf.photos);
+        }, 2000),
+      };
+      mediaGroupBuffers.set(key, entry);
+    }
+  }
+
+  async function processMediaGroup(chatId: number, photos: Array<{ fileId: string; fileSize?: number }>) {
+    const activeKey = await getActiveTemplateKey();
+    if (!activeKey) {
+      await bot.telegram.sendMessage(chatId, 'No active template. Upload one with /template first.');
+      return;
+    }
+    const templateBuffer = await readObject(activeKey);
+    const templateLayer: CompositionLayer = {
+      id: 'template-overlay',
+      type: 'IMAGE_ASSET',
+      name: 'Template',
+      x: 50,
+      y: 50,
+      width: 100,
+      rotation: 0,
+      opacity: 1,
+      visible: true,
+      locked: true,
+      zIndex: 10,
+      fit: 'width',
+      anchor: 'center',
+    };
+    await bot.telegram.sendMessage(chatId, `Framing ${photos.length} photo(s)...`);
+    const outKeys: string[] = [];
+    const buffers: Buffer[] = [];
+    await mapWithConcurrency(photos, PROCESS_CONCURRENCY, async (p) => {
+      try {
+        const tgFile = await bot.telegram.getFile(p.fileId);
+        if (!tgFile.file_path) return;
+        const buffer = await downloadTelegramFile(botToken, tgFile.file_path);
+        const detectedMime = detectImageMimeFromBytes(buffer);
+        if (!detectedMime || !['image/jpeg', 'image/png', 'image/webp'].includes(detectedMime)) return;
+        const composed = await composePhoto({
+          originalPhotoBuffer: buffer,
+          layers: [templateLayer],
+          outputFormat: 'png',
+          resolveAssetBuffer: async () => ({ buffer: templateBuffer, mimeType: 'image/png' }),
+        });
+        const outKey = generateStorageKey('generated', 'png');
+        await saveObject(outKey, composed.buffer);
+        outKeys.push(outKey);
+        buffers.push(composed.buffer);
+      } catch (error) {
+        console.error('Group framing error:', error);
+      }
+    });
+
+    const chunks = chunk(buffers, ALBUM_SIZE);
+    for (const c of chunks) {
+      const media = c.map((b, idx) => ({
+        type: 'photo' as const,
+        media: Input.fromBuffer(b, `framed-${idx}.png`),
+      }));
+      try {
+        await bot.telegram.sendMediaGroup(chatId, media);
+      } catch (error) {
+        console.error('Send grouped album error:', error);
+      }
+    }
+
+    if (outKeys.length > 0) {
+      const token = crypto.randomBytes(6).toString('hex');
+      sharedAlbums.set(token, outKeys);
+      const destinations = await listPublishingDestinations(true);
+      if (destinations.length > 0) {
+        const buttons = destinations.map((d) => [
+          Markup.button.callback(`Share all to ${d.name}`, `shareall:${d.id}:${token}`),
+        ]);
+        await bot.telegram.sendMessage(chatId, 'Share the results:', Markup.inlineKeyboard(buttons));
+      }
+    }
+    await bot.telegram.sendMessage(chatId, `Done. ${buffers.length} of ${photos.length} framed.`);
+  }
+
+  bot.action(/^shareall:(\d+):([a-f0-9]+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+    const destId = Number(ctx.match[1]);
+    const token = ctx.match[2];
+    const keys = sharedAlbums.get(token);
+    if (!keys) {
+      await ctx.reply('Result expired. Please resend the photos.');
+      return;
+    }
+    const dests = await listPublishingDestinations(true);
+    const dest = dests.find((d) => d.id === destId);
+    if (!dest) {
+      await ctx.reply('Destination not found.');
+      return;
+    }
+    try {
+      const bufs = await Promise.all(keys.map((k) => readObject(k)));
+      const chunks = chunk(bufs, ALBUM_SIZE);
+      for (const c of chunks) {
+        const media = c.map((b, idx) => ({
+          type: 'photo' as const,
+          media: Input.fromBuffer(b, `framed-${idx}.png`),
+        }));
+        await bot.telegram.sendMediaGroup(dest.chatId, media);
+      }
+      await ctx.reply(`Shared to ${dest.name}.`);
+    } catch (error) {
+      console.error('Share all error:', error);
+      await ctx.reply(`Failed to share to ${dest.name}.`);
+    }
+  });
+
+  bot.action(/^share:(\d+):(.+)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+    const destId = Number(ctx.match[1]);
+    const storageKey = ctx.match[2];
+    const dests = await listPublishingDestinations(true);
+    const dest = dests.find((d) => d.id === destId);
+    if (!dest) {
+      await ctx.reply('Destination not found.');
+      return;
+    }
+    try {
+      const buf = await readObject(storageKey);
+      await bot.telegram.sendPhoto(dest.chatId, Input.fromBuffer(buf, 'framed.png'));
+      await ctx.reply(`Shared to ${dest.name}.`);
+    } catch (error) {
+      console.error('Share to destination error:', error);
+      await ctx.reply(`Failed to share to ${dest.name}.`);
     }
   });
 

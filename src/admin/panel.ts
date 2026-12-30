@@ -1,19 +1,30 @@
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
+import multer from 'multer';
 import {
+  createTemplate,
   deleteTemplate,
   getAppSettings,
   getAdminStats,
+  getTemplateById,
   listAllUsers,
   listTemplates,
   updateAppSettings,
+  updateTemplate,
 } from '../db/repository.js';
+import { generateStorageKey, saveObject } from '../lib/storage/local-storage.js';
+import { detectImageMimeFromBytes } from '../lib/security/svg-sanitizer.js';
 import {
   deletePublishingDestination,
   listPublishingDestinations,
   listRecentPublishingSessions,
 } from '../db/publishing.js';
 import { getTelegramBot } from '../lib/telegram/bot.js';
+
+const panelUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+});
 
 const panelPathRaw = process.env.ADMIN_PANEL_PATH || 'console';
 const panelPath = panelPathRaw.replace(/^\/+|\/+$/g, '');
@@ -116,7 +127,9 @@ button.secondary{background:#2563eb}
 <p><a href="/${panelPath}/logout" style="color:#93c5fd">Sign out</a></p>
 <section id="status"><h2>Status</h2><div id="statusBody">Loading...</div></section>
 <section><h2>Users</h2><div id="usersBody">Loading...</div></section>
-<section><h2>Templates</h2><div id="templatesBody">Loading...</div></section>
+<section><h2>Templates</h2><div id="templatesBody">Loading...</div>
+<p id="activeTpl">Active publishing template: loading...</p>
+<p><input type="file" id="tplFile" accept="image/png"> <input type="text" id="tplName" placeholder="Template name (optional)"> <select id="tplCategory"><option value="GROUP">Group</option><option value="SINGLE">Single</option></select> <button id="uploadTplBtn" class="secondary">Upload PNG template</button></p></section>
 <section><h2>Destinations</h2><div id="destinationsBody">Loading...</div></section>
 <section><h2>Telegram Webhook</h2><div id="webhookBody">Loading...</div>
 <p><button id="setWebhookBtn" class="secondary">Set webhook</button> <button id="deleteWebhookBtn">Delete webhook</button></p></section>
@@ -128,7 +141,8 @@ async function load(){
  try{
   const s=await j('status'); document.getElementById('statusBody').innerHTML='<div class="kv"><div class="card">Users: '+s.users+'</div><div class="card">Templates: '+s.templates+'</div><div class="card">Destinations: '+s.destinations+'</div><div class="card">Sessions: '+s.sessions+'</div></div>';
   const u=await j('users'); document.getElementById('usersBody').innerHTML=table(['ID','Name','Role','Status'],u.map(x=>[x.id,x.name||'',x.role,x.status]));
-  const t=await j('templates'); document.getElementById('templatesBody').innerHTML=table(['ID','Name','Active','Actions'],t.map(x=>[x.id,x.name,x.isActive?'yes':'no','<button data-tid="'+x.id+'">Delete</button>']));
+  const t=await j('templates'); document.getElementById('templatesBody').innerHTML=table(['ID','Name','Category','Active','Default','Actions'],t.map(x=>[x.id,x.name,x.category||'',x.isActive?'yes':'no',x.isDefault?'yes':'no','<button data-aid="'+x.id+'">Set active</button> <button data-tid="'+x.id+'">Delete</button>']));
+  try{ const st=await j('settings'); document.getElementById('activeTpl').textContent='Active publishing template ID: '+(st.activePublishingTemplateId||'none'); }catch(e){}
   const d=await j('destinations'); document.getElementById('destinationsBody').innerHTML=table(['ID','Name','Chat ID','Active','Actions'],d.map(x=>[x.id,x.name,x.chatId,x.isActive?'yes':'no','<button data-did="'+x.id+'">Delete</button>']));
   const ss=await j('sessions'); document.getElementById('sessionsBody').innerHTML=table(['ID','Status','Template','Destination','Created'],ss.map(x=>[x.id,x.status,x.activeTemplateId||'',x.destinationId||'',x.createdAt]));
   try{
@@ -138,6 +152,16 @@ async function load(){
    document.getElementById('webhookBody').innerHTML=html;
   }catch(e){ document.getElementById('webhookBody').textContent='Failed to load webhook status.'; }
   document.querySelectorAll('[data-tid]').forEach(b=>b.addEventListener('click',async()=>{if(confirm('Delete template?')){await fetch('/${panelPath}/api/templates/'+b.dataset.tid,{method:'DELETE',credentials:'include'});load()}}));
+  document.querySelectorAll('[data-aid]').forEach(b=>b.addEventListener('click',async()=>{const r=await fetch('/${panelPath}/api/templates/'+b.dataset.aid+'/activate',{method:'POST',credentials:'include'});const d=await r.json();if(!r.ok){alert(d.error||'Failed');return;}alert('Template set as active.');load();}));
+  const uploadBtn=document.getElementById('uploadTplBtn'); if(uploadBtn){ uploadBtn.addEventListener('click',async()=>{
+   const fi=document.getElementById('tplFile'); if(!fi.files.length){alert('Choose a PNG file first.');return;}
+   const fd=new FormData(); fd.append('template',fi.files[0]);
+   const nm=document.getElementById('tplName').value.trim(); if(nm) fd.append('name',nm);
+   fd.append('category',document.getElementById('tplCategory').value);
+   const r=await fetch('/${panelPath}/api/templates/upload',{method:'POST',credentials:'include',body:fd});
+   const d=await r.json(); if(!r.ok){alert(d.error||'Failed');return;}
+   alert('Template uploaded and set active (id '+d.template.id+').'); load();
+  }); }
   document.querySelectorAll('[data-did]').forEach(b=>b.addEventListener('click',async()=>{if(confirm('Delete destination?')){await fetch('/${panelPath}/api/destinations/'+b.dataset.did,{method:'DELETE',credentials:'include'});load()}}));
   document.getElementById('setWebhookBtn').addEventListener('click',async()=>{
    const base=prompt('Base HTTPS URL (leave empty to use current host / APP_URL):','');
@@ -241,6 +265,83 @@ export function registerAdminPanel(app: Express): void {
     deleteTemplate(id)
       .then((ok) => res.json({ ok }))
       .catch((err) => res.status(500).json({ error: String(err) }));
+  });
+
+  app.post(`${apiBase}/templates/upload`, requirePanelAuth, panelUpload.single('template'), async (req, res) => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ error: 'Please choose a PNG template file.' });
+        return;
+      }
+      const detectedMime = detectImageMimeFromBytes(req.file.buffer);
+      if (detectedMime !== 'image/png') {
+        res.status(415).json({ error: 'Template must be a PNG image.' });
+        return;
+      }
+      const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      const name = rawName.slice(0, 120) || req.file.originalname.replace(/\.[^.]+$/, '').slice(0, 80) || `Uploaded template ${Date.now()}`;
+      const category = req.body?.category === 'SINGLE' ? 'SINGLE' : 'GROUP';
+      const storageKey = generateStorageKey('assets', 'png');
+      await saveObject(storageKey, req.file.buffer);
+      const settings = await getAppSettings();
+      const tpl = await createTemplate({
+        name,
+        slug: `uploaded-${Date.now()}`,
+        description: 'Uploaded PNG template',
+        category: category as 'SINGLE' | 'GROUP',
+        previewImageKey: storageKey,
+        configuration: {
+          schemaVersion: 1,
+          category: category as 'SINGLE' | 'GROUP',
+          orientations: ['portrait', 'landscape', 'square'],
+          palette: settings.brandColors,
+          safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+          showBibleVerse: false,
+          defaultHeadline: '',
+          layers: [],
+        },
+        isActive: true,
+        isDefault: true,
+        sortOrder: 0,
+      });
+      await updateAppSettings({ ...settings, activePublishingTemplateId: tpl.id });
+      res.status(201).json({ template: tpl });
+    } catch (err) {
+      console.error('Panel template upload error:', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to upload template.' });
+    }
+  });
+
+  app.post(`${apiBase}/templates/:id/activate`, requirePanelAuth, async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid template ID.' });
+        return;
+      }
+      const tpl = await getTemplateById(id);
+      if (!tpl) {
+        res.status(404).json({ error: 'Template not found.' });
+        return;
+      }
+      const updated = await updateTemplate(id, {
+        name: tpl.name,
+        slug: tpl.slug,
+        description: tpl.description,
+        category: tpl.category,
+        previewImageKey: tpl.previewImageKey,
+        configuration: tpl.configuration,
+        isActive: true,
+        isDefault: true,
+        sortOrder: tpl.sortOrder,
+      });
+      const settings = await getAppSettings();
+      await updateAppSettings({ ...settings, activePublishingTemplateId: id });
+      res.json({ template: updated });
+    } catch (err) {
+      console.error('Panel template activate error:', err);
+      res.status(500).json({ error: String(err) });
+    }
   });
 
   app.get(`${apiBase}/destinations`, (req, res) => {
