@@ -1444,10 +1444,6 @@ async function startServer() {
 	const app = await createApiApp();
 	const httpServer = createHttpServer(app);
 
-	// Backend-only: no frontend assets are served.
-	const distDir = path.resolve(process.cwd(), "dist");
-	app.use(express.static(distDir));
-
 	httpServer.listen(PORT, "0.0.0.0", () => {
 		console.log(`Frames server listening on http://0.0.0.0:${PORT}`);
 	});
