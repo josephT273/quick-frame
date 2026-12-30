@@ -1444,45 +1444,9 @@ async function startServer() {
 	const app = await createApiApp();
 	const httpServer = createHttpServer(app);
 
-	// Serve Vite dev middleware or built static dist/
-	const isProd = process.env.NODE_ENV === "production";
-	if (!isProd) {
-		const { createServer: createViteServer } = await import("vite");
-		const hmrDisabled = process.env.DISABLE_HMR === "true";
-		const vite = await createViteServer({
-			plugins: hmrDisabled
-				? [
-						{
-							name: "disable-hmr-client-ws-connect",
-							enforce: "post",
-							transform(code, id) {
-								if (id.includes("vite/dist/client/client.mjs")) {
-									return code.replace(
-										/transport\.connect\(createHMRHandler\(handleMessage\)\);?/,
-										"/* HMR WebSocket connection disabled via DISABLE_HMR=true */",
-									);
-								}
-								return null;
-							},
-						},
-					]
-				: [],
-			server: {
-				middlewareMode: true,
-				allowedHosts: true,
-				hmr: !hmrDisabled,
-				ws: hmrDisabled ? false : { server: httpServer },
-			},
-			appType: "spa",
-		});
-		app.use(vite.middlewares);
-	} else {
-		const distDir = path.resolve(process.cwd(), "dist");
-		app.use(express.static(distDir));
-		app.get("*", (_req, res) => {
-			res.sendFile(path.join(distDir, "index.html"));
-		});
-	}
+	// Backend-only: no frontend assets are served.
+	const distDir = path.resolve(process.cwd(), "dist");
+	app.use(express.static(distDir));
 
 	httpServer.listen(PORT, "0.0.0.0", () => {
 		console.log(`Frames server listening on http://0.0.0.0:${PORT}`);
