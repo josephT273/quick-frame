@@ -13,6 +13,7 @@ import {
   listPublishingDestinations,
   listRecentPublishingSessions,
 } from '../db/publishing.js';
+import { getTelegramBot } from '../lib/telegram/bot.js';
 
 const panelPathRaw = process.env.ADMIN_PANEL_PATH || 'console';
 const panelPath = panelPathRaw.replace(/^\/+|\/+$/g, '');
@@ -117,6 +118,8 @@ button.secondary{background:#2563eb}
 <section><h2>Users</h2><div id="usersBody">Loading...</div></section>
 <section><h2>Templates</h2><div id="templatesBody">Loading...</div></section>
 <section><h2>Destinations</h2><div id="destinationsBody">Loading...</div></section>
+<section><h2>Telegram Webhook</h2><div id="webhookBody">Loading...</div>
+<p><button id="setWebhookBtn" class="secondary">Set webhook</button> <button id="deleteWebhookBtn">Delete webhook</button></p></section>
 <section><h2>Recent Sessions</h2><div id="sessionsBody">Loading...</div></section>
 <script>
 async function j(path){const r=await fetch('/${panelPath}/api/'+path,{credentials:'include'});if(!r.ok){throw new Error(r.status)};return r.json()}
@@ -128,8 +131,31 @@ async function load(){
   const t=await j('templates'); document.getElementById('templatesBody').innerHTML=table(['ID','Name','Active','Actions'],t.map(x=>[x.id,x.name,x.isActive?'yes':'no','<button data-tid="'+x.id+'">Delete</button>']));
   const d=await j('destinations'); document.getElementById('destinationsBody').innerHTML=table(['ID','Name','Chat ID','Active','Actions'],d.map(x=>[x.id,x.name,x.chatId,x.isActive?'yes':'no','<button data-did="'+x.id+'">Delete</button>']));
   const ss=await j('sessions'); document.getElementById('sessionsBody').innerHTML=table(['ID','Status','Template','Destination','Created'],ss.map(x=>[x.id,x.status,x.activeTemplateId||'',x.destinationId||'',x.createdAt]));
+  try{
+   const w=await j('telegram/webhook');
+   let html='Bot configured: '+(w.botConfigured?'yes':'no')+'<br>';
+   if(w.botConfigured){ html+='Username: '+(w.botUsername||'n/a')+'<br>URL: '+(w.url||'none')+'<br>Pending: '+w.pendingUpdateCount+'<br>Last error: '+(w.lastErrorMessage||'none'); }
+   document.getElementById('webhookBody').innerHTML=html;
+  }catch(e){ document.getElementById('webhookBody').textContent='Failed to load webhook status.'; }
   document.querySelectorAll('[data-tid]').forEach(b=>b.addEventListener('click',async()=>{if(confirm('Delete template?')){await fetch('/${panelPath}/api/templates/'+b.dataset.tid,{method:'DELETE',credentials:'include'});load()}}));
   document.querySelectorAll('[data-did]').forEach(b=>b.addEventListener('click',async()=>{if(confirm('Delete destination?')){await fetch('/${panelPath}/api/destinations/'+b.dataset.did,{method:'DELETE',credentials:'include'});load()}}));
+  document.getElementById('setWebhookBtn').addEventListener('click',async()=>{
+   const base=prompt('Base HTTPS URL (leave empty to use current host / APP_URL):','');
+   if(base===null) return;
+   const r=await fetch('/${panelPath}/api/telegram/webhook',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({baseUrl:base.trim()})});
+   const d=await r.json();
+   if(!r.ok){ alert(d.error||'Failed'); return; }
+   alert('Webhook set: '+d.webhookUrl);
+   load();
+  });
+  document.getElementById('deleteWebhookBtn').addEventListener('click',async()=>{
+   if(!confirm('Delete webhook?')) return;
+   const r=await fetch('/${panelPath}/api/telegram/webhook',{method:'DELETE',credentials:'include'});
+   const d=await r.json();
+   if(!r.ok){ alert(d.error||'Failed'); return; }
+   alert('Webhook deleted.');
+   load();
+  });
  }catch(e){document.body.insertAdjacentHTML('afterbegin','<p style="color:#f87171">Auth failed. <a href="/${panelPath}/login" style="color:#93c5fd">Login</a></p>')}
 }
 load();
@@ -250,6 +276,87 @@ export function registerAdminPanel(app: Express): void {
     if (!isAuthed(req)) return res.status(401).json({ error: 'login required' });
     updateAppSettings(req.body || {})
       .then((settings) => res.json(settings))
+      .catch((err) => res.status(500).json({ error: String(err) }));
+  });
+
+  app.get(`${apiBase}/telegram/webhook`, (req, res) => {
+    if (!isAuthed(req)) return res.status(401).json({ error: 'login required' });
+    const bot = getTelegramBot();
+    if (!bot) {
+      res.json({ botConfigured: false, botUsername: null, url: null, pendingUpdateCount: 0, lastErrorMessage: null });
+      return;
+    }
+    Promise.all([bot.telegram.getWebhookInfo(), bot.telegram.getMe()])
+      .then(([info, me]) =>
+        res.json({
+          botConfigured: true,
+          botUsername: me.username || null,
+          url: info.url || null,
+          pendingUpdateCount: info.pending_update_count ?? 0,
+          lastErrorMessage: info.last_error_message || null,
+        }),
+      )
+      .catch((err) => res.status(500).json({ error: String(err) }));
+  });
+
+  app.post(`${apiBase}/telegram/webhook`, (req, res) => {
+    if (!isAuthed(req)) return res.status(401).json({ error: 'login required' });
+    const bot = getTelegramBot();
+    if (!bot) {
+      res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is not configured on the server.' });
+      return;
+    }
+    const requestedBase =
+      typeof req.body?.baseUrl === 'string' && req.body.baseUrl.trim()
+        ? req.body.baseUrl.trim()
+        : '';
+    const envAppUrl =
+      process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL'
+        ? process.env.APP_URL.trim()
+        : '';
+    const host = req.get('host');
+    const inferredBase = host ? `${req.protocol}://${host}` : '';
+    const base = (requestedBase || envAppUrl || inferredBase).replace(/\/+$/, '');
+    if (!base.startsWith('https://')) {
+      res.status(400).json({
+        error:
+          'Telegram requires a public HTTPS URL for webhooks. Provide an https:// URL or access the Admin Dashboard over HTTPS.',
+      });
+      return;
+    }
+    const webhookUrl = base.endsWith('/api/telegram/webhook')
+      ? base
+      : `${base}/api/telegram/webhook`;
+    bot.telegram
+      .setWebhook(webhookUrl, {
+        secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined,
+      })
+      .then(() => bot.telegram.getWebhookInfo())
+      .then((info) =>
+        res.json({
+          ok: true,
+          webhookUrl: info.url || webhookUrl,
+          pendingUpdateCount: info.pending_update_count ?? 0,
+          lastErrorMessage: info.last_error_message || null,
+        }),
+      )
+      .catch((err) =>
+        res.status(500).json({
+          error: err instanceof Error ? err.message : 'Failed to configure Telegram webhook.',
+        }),
+      );
+  });
+
+  app.delete(`${apiBase}/telegram/webhook`, (req, res) => {
+    if (!isAuthed(req)) return res.status(401).json({ error: 'login required' });
+    const bot = getTelegramBot();
+    if (!bot) {
+      res.status(400).json({ error: 'TELEGRAM_BOT_TOKEN is not configured on the server.' });
+      return;
+    }
+    bot.telegram
+      .deleteWebhook()
+      .then(() => res.json({ ok: true, url: null }))
       .catch((err) => res.status(500).json({ error: String(err) }));
   });
 
