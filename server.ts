@@ -165,6 +165,15 @@ export async function createApiApp(): Promise<express.Express> {
 		res.json({ ok: true, service: "frames" });
 	});
 
+	// Server status page (no frontend)
+	app.get("/", (_req, res) => {
+		res.type("html").send(
+			"<!doctype html><html><head><title>Frames</title></head><body>" +
+			"<h1>Frames server is running</h1><p>Status: OK</p>" +
+			"<p>API health: <a href='/api/health'>/api/health</a></p></body></html>",
+		);
+	});
+
 	// Bootstrap endpoint: loads settings, active templates, active assets, and authenticated user
 	app.get("/api/bootstrap", async (req: AppRequest, res) => {
 		try {
