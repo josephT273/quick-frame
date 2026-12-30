@@ -160,6 +160,63 @@ export const applicationSettings = pgTable('application_settings', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const publishingDestinations = pgTable(
+  'publishing_destinations',
+  {
+    id: serial('id').primaryKey(),
+    name: text('name').notNull(),
+    chatId: text('chat_id').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdByUserId: integer('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [index('publishing_destinations_chat_idx').on(table.chatId)]
+);
+
+export const publishingSessions = pgTable(
+  'publishing_sessions',
+  {
+    id: serial('id').primaryKey(),
+    adminUserId: integer('admin_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    status: text('status').notNull().default('COLLECTING'), // COLLECTING | PROCESSING | READY | PUBLISHED | CANCELLED | FAILED
+    activeTemplateId: integer('active_template_id').references(() => templates.id, {
+      onDelete: 'set null',
+    }),
+    destinationId: integer('destination_id').references(
+      () => publishingDestinations.id,
+      { onDelete: 'set null' },
+    ),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    completedAt: timestamp('completed_at'),
+  },
+  (table) => [index('publishing_sessions_admin_idx').on(table.adminUserId, table.status)]
+);
+
+export const sessionPhotos = pgTable(
+  'session_photos',
+  {
+    id: serial('id').primaryKey(),
+    sessionId: integer('session_id')
+      .notNull()
+      .references(() => publishingSessions.id, { onDelete: 'cascade' }),
+    storageKey: text('storage_key').notNull(),
+    originalWidth: integer('original_width').notNull(),
+    originalHeight: integer('original_height').notNull(),
+    orderIndex: integer('order_index').notNull().default(0),
+    generatedImageKey: text('generated_image_key'),
+    status: text('status').notNull().default('PENDING'), // PENDING | PROCESSING | COMPLETED | FAILED
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [index('session_photos_session_idx').on(table.sessionId, table.orderIndex)]
+);
+
 // Drizzle Relations
 export const usersRelations = relations(users, ({ many }) => ({
   generationJobs: many(generationJobs),

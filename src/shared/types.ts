@@ -187,8 +187,9 @@ export interface AppSettings {
   allowedExportFormats: OutputFormat[];
   retentionHours: number;
   dailyGenerationLimit: number;
-  telegramWelcomeMessage: string;
-  maintenanceMode: boolean;
+  	telegramWelcomeMessage: string;
+	maintenanceMode: boolean;
+	activePublishingTemplateId?: number | null;
 }
 
 export interface AuthUser {
