@@ -22,6 +22,8 @@
     "@google/genai": "^2.4.0",
     "@neon/auth": "^0.8.2",
     "@neon/config": "^1.14.7",
+    "@neon/env": "^2.2.3",
+    "@neon/functions": "^0.12.2",
     "@resvg/resvg-js": "^2.6.2",
     "@t3-oss/env-core": "^0.13.11",
     "@tailwindcss/vite": "^4.3.3",
