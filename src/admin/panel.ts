@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import multer from 'multer';
 import {
@@ -192,13 +193,19 @@ export function registerAdminPanel(app: Express): void {
     return;
   }
 
+  const servePanelHtml = (_req: Request, res: Response) => {
+    res.sendFile(path.resolve(process.cwd(), 'dist', 'index.html'));
+  };
+
   app.get(`/${panelPath}`, (req, res) => {
     if (isAuthed(req)) return res.redirect(`/${panelPath}/dashboard`);
     return res.redirect(`/${panelPath}/login`);
   });
 
-  app.get(`/${panelPath}/login`, (_req, res) => {
-    res.type('html').send(loginHtml);
+  app.get(`/${panelPath}/login`, servePanelHtml);
+  app.get(`/${panelPath}/dashboard`, (req, res) => {
+    if (!isAuthed(req)) return res.redirect(`/${panelPath}/login`);
+    servePanelHtml(req, res);
   });
 
   app.post(`/${panelPath}/login`, (req, res) => {
@@ -216,10 +223,7 @@ export function registerAdminPanel(app: Express): void {
     res.json({ ok: true });
   });
 
-  app.get(`/${panelPath}/dashboard`, (req, res) => {
-    if (!isAuthed(req)) return res.redirect(`/${panelPath}/login`);
-    res.type('html').send(dashboardHtml);
-  });
+
 
   const apiBase = `/${panelPath}/api`;
   app.get(`${apiBase}/status`, (req, res) => {
