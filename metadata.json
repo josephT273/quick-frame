@@ -1,6 +1,5 @@
 {
-  "name": "Selam Frame — Ethiopian Christian Photo Studio",
-  "description": "Minimal Portrait Ethiopian Christian photo composition platform for Telegram Mini App and Web with Amharic typography, scripture highlighting, reusable graphic assets, and lossless EXIF-preserving image compositing.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "Frames — Telegram Photo Composition Bot",
+  "description": "Telegram-only bulk photo composition and publishing bot. Frames applies a PNG template overlay to photographs without altering the original image, then sends results in grouped albums.",
+  "requestFramePermissions": []
 }
