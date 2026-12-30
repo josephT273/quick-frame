@@ -284,7 +284,7 @@ export function registerAdminPanel(app: Express): void {
       }
       const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
       const name = rawName.slice(0, 120) || req.file.originalname.replace(/\.[^.]+$/, '').slice(0, 80) || `Uploaded template ${Date.now()}`;
-      const category = req.body?.category === 'SINGLE' ? 'SINGLE' : 'GROUP';
+      const category = 'GROUP';
       const storageKey = generateStorageKey('assets', 'png');
       await saveObject(storageKey, req.file.buffer);
       const settings = await getAppSettings();
@@ -292,11 +292,11 @@ export function registerAdminPanel(app: Express): void {
         name,
         slug: `uploaded-${Date.now()}`,
         description: 'Uploaded PNG template',
-        category: category as 'SINGLE' | 'GROUP',
+        category: category as 'GROUP',
         previewImageKey: storageKey,
         configuration: {
           schemaVersion: 1,
-          category: category as 'SINGLE' | 'GROUP',
+          category: 'GROUP',
           orientations: ['portrait', 'landscape', 'square'],
           palette: settings.brandColors,
           safeArea: { top: 0, right: 0, bottom: 0, left: 0 },

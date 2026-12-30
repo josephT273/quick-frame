@@ -166,7 +166,6 @@ export default function AdminDashboard({ panelPath }: Props) {
         <form onSubmit={uploadTemplate} style={{ marginTop: '1rem' }}>
           <input type="file" name="template" accept="image/png" required />
           <input type="text" name="name" placeholder="Template name (optional)" style={{ marginLeft: '.5rem' }} />
-          <select name="category" style={{ marginLeft: '.5rem' }}><option value="GROUP">Group</option><option value="SINGLE">Single</option></select>
           <button type="submit" style={{ marginLeft: '.5rem', padding: '.3rem .6rem', border: 'none', borderRadius: '.4rem', background: '#2563eb', color: '#fff', cursor: 'pointer' }}>Upload PNG template</button>
         </form>
       </section>
